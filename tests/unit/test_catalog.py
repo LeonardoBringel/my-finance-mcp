@@ -160,7 +160,14 @@ def test_production_catalog_is_closed_and_publishes_output_schemas():
 
     tools = list_tools(server)
 
-    assert len(tools) == 3
+    assert [tool.name for tool in tools] == [
+        "get_date_context",
+        "list_categories",
+        "get_period_summary",
+        "get_spending_by_category",
+        "get_monthly_trend",
+        "compare_periods",
+    ]
     assert_closed_catalog(tools)
     for tool in tools:
         assert tool.output_schema is not None, tool.name
@@ -313,6 +320,19 @@ BASE_CALLS = [
     ("list_categories", {}),
     ("get_period_summary", SEPTEMBER),
 ]
+AGGREGATE_CALLS = [
+    ("get_spending_by_category", SEPTEMBER),
+    ("get_monthly_trend", {}),
+    (
+        "compare_periods",
+        {
+            "base_start_date": "2026-08-01",
+            "base_end_date": "2026-08-31",
+            "target_start_date": "2026-09-01",
+            "target_end_date": "2026-09-30",
+        },
+    ),
+]
 
 
 def call_tools(server, calls):
@@ -334,8 +354,19 @@ def call_tools(server, calls):
     return with_client(server, action)
 
 
+def call_failing_tool(server, name, arguments):
+    async def action(client):
+        await client.list_tools()
+        return await client.call_tool(name, arguments)
+
+    result = with_client(server, action)
+    assert result.is_error is True, name
+    [block] = result.content
+    return block.text
+
+
 def test_identical_calls_return_identical_structured_content():
-    calls = [call for call in BASE_CALLS for _ in range(2)]
+    calls = [call for call in BASE_CALLS + AGGREGATE_CALLS for _ in range(2)]
 
     results = call_tools(production_server(), calls)
 
@@ -367,6 +398,57 @@ def test_calls_as_one_user_never_show_another_users_data():
     for result in as_b:
         [block] = result.content
         assert any(marker in block.text for marker in B_MARKERS)
+
+
+def test_aggregate_calls_as_one_user_never_show_another_users_data():
+    as_a = call_tools(production_server(USER_A), AGGREGATE_CALLS)
+    as_b = call_tools(production_server(USER_B), AGGREGATE_CALLS)
+
+    spending, trend, comparison = (r.structured_content for r in as_a)
+    assert [
+        (c["category"], c["total"]) for c in spending["data"]["categories"]
+    ] == [("Mercado", 120.5)]
+    [september] = [
+        point
+        for point in trend["data"]["series"]
+        if point["month"] == "2026-09"
+    ]
+    assert (september["entradas"], september["saidas"]) == (5000.0, 120.5)
+    assert [
+        (c["category"], c["target"]) for c in comparison["data"]["categories"]
+    ] == [("Mercado", 120.5)]
+    for result in as_a:
+        [block] = result.content
+        serialized = json.dumps(result.structured_content, ensure_ascii=False)
+        for marker in B_MARKERS:
+            assert marker not in block.text
+            assert marker not in serialized
+    for result in as_b:
+        [block] = result.content
+        assert any(marker in block.text for marker in B_MARKERS)
+
+
+def test_another_users_category_is_unknown_and_never_suggested():
+    server_a = production_server(USER_A)
+
+    exact = call_failing_tool(
+        server_a, "get_monthly_trend", {"categories": ["ZZCATB"]}
+    )
+    near = call_failing_tool(
+        server_a, "get_monthly_trend", {"categories": ["ZZCATBX"]}
+    )
+
+    # The message repeats the name that was asked for; no hint follows it.
+    assert exact == "UNKNOWN_CATEGORY: Categoria 'ZZCATB' não encontrada."
+    assert near == "UNKNOWN_CATEGORY: Categoria 'ZZCATBX' não encontrada."
+    # As B the same near miss suggests ZZCATB, so the missing hint above is
+    # the user boundary at work.
+    as_b = call_failing_tool(
+        production_server(USER_B),
+        "get_monthly_trend",
+        {"categories": ["ZZCATBX"]},
+    )
+    assert as_b.endswith("Categorias parecidas: ZZCATB.")
 
 
 def test_each_call_logs_exactly_one_line_from_the_runtime(caplog):

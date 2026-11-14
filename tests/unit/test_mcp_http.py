@@ -32,7 +32,14 @@ MCP_HEADERS = {
 TOOLS_LIST_RESULT = (
     "2.0",
     1,
-    ["get_date_context", "get_period_summary", "list_categories"],
+    [
+        "compare_periods",
+        "get_date_context",
+        "get_monthly_trend",
+        "get_period_summary",
+        "get_spending_by_category",
+        "list_categories",
+    ],
 )
 
 MAX_BODY_BYTES = 65536

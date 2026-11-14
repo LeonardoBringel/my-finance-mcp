@@ -16,7 +16,10 @@ from my_finance_mcp.config import Settings
 from my_finance_mcp.server.runtime import ToolRuntime
 from my_finance_mcp.server.tools.calendar import CalendarTools
 from my_finance_mcp.server.tools.categories import CategoryTools
+from my_finance_mcp.server.tools.compare import CompareTools
+from my_finance_mcp.server.tools.spending import SpendingTools
 from my_finance_mcp.server.tools.summary import SummaryTools
+from my_finance_mcp.server.tools.trends import TrendTools
 
 F = TypeVar("F", bound=Callable[..., object])
 
@@ -35,6 +38,9 @@ TOOL_MODULES: tuple[ToolModule, ...] = (
     CalendarTools(),
     CategoryTools(),
     SummaryTools(),
+    SpendingTools(),
+    TrendTools(),
+    CompareTools(),
 )
 
 
