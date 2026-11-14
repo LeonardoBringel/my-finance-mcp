@@ -1,5 +1,6 @@
-"""Monthly series of the dashboard totals."""
+"""Monthly series of the dashboard totals and of single categories."""
 
+import statistics
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -61,3 +62,84 @@ def monthly_totals(
         )
         for year, month in window
     ]
+
+
+Month = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class SeriesTarget:
+    key: int | None  # the category id; None selects rows without a category
+    name: str
+    # None for a category of an unknown type, whose rows count in no total.
+    flow: Flow | None
+
+
+@dataclass(frozen=True)
+class CategorySeries:
+    key: int | None
+    name: str
+    flow: Flow | None
+    points: list[tuple[Month, Decimal]]
+
+
+def category_series(
+    rows: Iterable[TransactionRow],
+    window: Sequence[Month],
+    categories: Sequence[SeriesTarget],
+) -> list[CategorySeries]:
+    """One series per target, in the given order, with every window month.
+
+    Rows without a known flow are never summed, so a target of an unknown
+    type gets only zeros.
+    """
+    totals: defaultdict[tuple[int, int, int | None, Flow], Decimal] = (
+        defaultdict(Decimal)
+    )
+    for row in rows:
+        if row.flow is not None:
+            key = (row.date.year, row.date.month, row.category_id, row.flow)
+            totals[key] += row.value
+
+    def total(month: Month, target: SeriesTarget) -> Decimal:
+        return totals.get((*month, target.key, target.flow), Decimal(0))
+
+    return [
+        CategorySeries(
+            key=target.key,
+            name=target.name,
+            flow=target.flow,
+            points=[(month, total(month, target)) for month in window],
+        )
+        for target in categories
+    ]
+
+
+@dataclass(frozen=True)
+class SeriesStats:
+    avg: Decimal
+    median: Decimal
+    min: tuple[Month, Decimal]
+    max: tuple[Month, Decimal]
+
+
+def series_stats(
+    points: Sequence[tuple[Month, Decimal, bool]],
+) -> SeriesStats | None:
+    """Statistics of the closed months; None when no month is closed.
+
+    The flag of each point tells whether its month is closed: the month of
+    today is still running and later months have not happened, so both
+    would pull the statistics down. Ties of min and max go to the oldest
+    month.
+    """
+    closed = [(month, value) for month, value, is_closed in points if is_closed]
+    if not closed:
+        return None
+    values = [value for _, value in closed]
+    return SeriesStats(
+        avg=sum(values, Decimal(0)) / len(values),
+        median=statistics.median(values),
+        min=min(closed, key=lambda point: (point[1], point[0])),
+        max=min(closed, key=lambda point: (-point[1], point[0])),
+    )
