@@ -271,13 +271,20 @@ def test_empty_base_leaves_every_percentage_without_a_base_null():
     ]
 
 
-def test_target_in_the_current_month_is_partial_and_includes_future():
+@pytest.mark.parametrize(
+    ("base", "target", "current_side"),
+    [(SEPTEMBER, OCTOBER, "target"), (OCTOBER, SEPTEMBER, "base")],
+    ids=["target", "base"],
+)
+def test_either_period_in_the_current_month_is_partial_and_includes_future(
+    base, target, current_side
+):
     harness = Harness(FakeUserData(AUGUST_TO_SEPTEMBER))
 
-    content = harness.call_ok(periods(SEPTEMBER, OCTOBER))
+    content = harness.call_ok(periods(base, target))
 
     assert content["meta"]["warnings"] == ["PARTIAL_PERIOD", "INCLUDES_FUTURE"]
-    assert content["data"]["target"]["days"] == 8
+    assert content["data"][current_side]["days"] == 8
 
 
 def test_periods_sharing_one_day_are_flagged_as_overlapping():
