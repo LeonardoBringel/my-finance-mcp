@@ -3,13 +3,16 @@
 import ast
 from pathlib import Path
 
-from pydantic import TypeAdapter
+import pytest
+from pydantic import TypeAdapter, ValidationError
 
 from my_finance_mcp.server import tools
 from my_finance_mcp.server.tools._types import (
     CategoryTypeFilter,
     EndDate,
     StartDate,
+    TrendCategories,
+    YearMonth,
 )
 
 
@@ -40,6 +43,43 @@ def test_category_type_filter_accepts_the_four_types_and_null():
     assert {"type": "null"} in schema["anyOf"]
     assert schema["description"] == (
         "Filtra pelo tipo bruto da categoria. Omitido, retorna todas."
+    )
+
+
+def test_year_month_accepts_a_four_digit_year_and_a_two_digit_month():
+    assert TypeAdapter(YearMonth).validate_python("2026-09") == "2026-09"
+
+
+@pytest.mark.parametrize("value", ["2026-13", "2026-9", "26-09"])
+def test_year_month_rejects_values_outside_yyyy_mm(value):
+    with pytest.raises(ValidationError):
+        TypeAdapter(YearMonth).validate_python(value)
+
+
+def test_trend_categories_accepts_null_and_up_to_five_names():
+    adapter = TypeAdapter(TrendCategories)
+    names = ["Mercado", "Lazer", "Saúde", "Moradia", "Viagem"]
+
+    assert adapter.validate_python(None) is None
+    assert adapter.validate_python(names) == names
+
+
+def test_trend_categories_rejects_six_names():
+    with pytest.raises(ValidationError):
+        TypeAdapter(TrendCategories).validate_python(
+            ["Mercado", "Lazer", "Saúde", "Moradia", "Viagem", "Pets"]
+        )
+
+
+def test_trend_categories_schema_is_a_list_of_up_to_five_texts_or_null():
+    schema = TypeAdapter(TrendCategories).json_schema()
+
+    array_branch = next(b for b in schema["anyOf"] if b.get("type") == "array")
+    assert array_branch["items"] == {"type": "string"}
+    assert array_branch["maxItems"] == 5
+    assert {"type": "null"} in schema["anyOf"]
+    assert schema["description"] == (
+        "Categorias a detalhar. Omitido, usa os totais."
     )
 
 

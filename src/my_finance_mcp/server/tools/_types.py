@@ -17,3 +17,11 @@ CategoryTypeFilter = Annotated[
         )
     ),
 ]
+YearMonth = Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+TrendCategories = Annotated[
+    list[str] | None,
+    Field(
+        max_length=5,
+        description="Categorias a detalhar. Omitido, usa os totais.",
+    ),
+]
