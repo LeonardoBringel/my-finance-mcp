@@ -404,6 +404,38 @@ def test_category_series_keep_the_order_of_the_names_without_repeats():
     assert harness.data.calls == [(date(2026, 1, 1), date(2026, 10, 31))]
 
 
+def test_future_months_of_a_category_are_not_partial_and_stay_out_of_stats():
+    rows = [
+        tx(date(2026, 8, 5), "10.00"),
+        tx(date(2026, 9, 5), "20.00"),
+        tx(date(2026, 10, 5), "500.00"),
+        tx(date(2026, 11, 5), "1000.00"),
+    ]
+    harness = Harness(FakeUserData(rows))
+
+    content = harness.call_ok(
+        {"months": 5, "end_month": "2026-12", "categories": ["Mercado"]}
+    )
+
+    [mercado] = content["data"]["series"]
+    assert [(p["month"], p["partial"]) for p in mercado["points"]] == [
+        ("2026-08", False),
+        ("2026-09", False),
+        ("2026-10", True),
+        ("2026-11", False),
+        ("2026-12", False),
+    ]
+    assert mercado["points"][3]["total"] == 1000.0
+    # Only the closed months count: October is partial, the rest is future.
+    assert mercado["stats"] == {
+        "avg": 15.0,
+        "median": 15.0,
+        "min": {"month": "2026-08", "value": 10.0},
+        "max": {"month": "2026-09", "value": 20.0},
+    }
+    assert content["meta"]["warnings"] == ["PARTIAL_PERIOD", "INCLUDES_FUTURE"]
+
+
 def test_name_matching_two_categories_gives_one_series_for_each():
     harness = Harness(FakeUserData(CATEGORY_ROWS))
 
