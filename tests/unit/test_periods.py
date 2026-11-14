@@ -7,7 +7,10 @@ import pytest
 from my_finance_mcp.domain.errors import ToolInputError
 from my_finance_mcp.domain.periods import (
     days_considered,
+    month_bounds,
+    month_window,
     period_warnings,
+    periods_overlap,
     validate_period,
     years_touched,
 )
@@ -114,3 +117,55 @@ def test_years_touched_includes_every_year_in_between():
         2025,
         2026,
     ]
+
+
+def test_month_bounds_of_february_in_a_leap_year_ends_on_the_29th():
+    assert month_bounds(2028, 2) == (date(2028, 2, 1), date(2028, 2, 29))
+
+
+def test_month_bounds_of_december_ends_on_the_31st():
+    assert month_bounds(2026, 12) == (date(2026, 12, 1), date(2026, 12, 31))
+
+
+def test_month_window_lists_the_months_ending_at_the_given_one():
+    assert month_window(3, 2026, 9) == [(2026, 7), (2026, 8), (2026, 9)]
+
+
+def test_month_window_crosses_the_year_boundary():
+    assert month_window(3, 2026, 2) == [(2025, 12), (2026, 1), (2026, 2)]
+
+
+def test_month_window_of_36_months_ending_in_october_starts_in_november():
+    window = month_window(36, 2026, 10)
+
+    assert len(window) == 36
+    assert window[0] == (2023, 11)
+    assert window[-1] == (2026, 10)
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "expected"),
+    [
+        # A single day in common.
+        (
+            (date(2026, 9, 1), date(2026, 9, 30)),
+            (date(2026, 9, 30), date(2026, 10, 31)),
+            True,
+        ),
+        # A period compared with itself.
+        (
+            (date(2026, 9, 1), date(2026, 9, 30)),
+            (date(2026, 9, 1), date(2026, 9, 30)),
+            True,
+        ),
+        # Adjacent periods share no day.
+        (
+            (date(2026, 8, 1), date(2026, 8, 31)),
+            (date(2026, 9, 1), date(2026, 9, 30)),
+            False,
+        ),
+    ],
+)
+def test_periods_overlap_when_they_share_at_least_one_day(a, b, expected):
+    assert periods_overlap(*a, *b) is expected
+    assert periods_overlap(*b, *a) is expected

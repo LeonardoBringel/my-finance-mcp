@@ -1,5 +1,6 @@
 """Period rules shared by every tool that receives a date range."""
 
+from calendar import monthrange
 from datetime import date
 
 from my_finance_mcp.domain.errors import ToolInputError
@@ -55,3 +56,26 @@ def period_warnings(
     if end > today:
         warnings.append("INCLUDES_FUTURE")
     return tuple(warnings)
+
+
+def month_bounds(year: int, month: int) -> tuple[date, date]:
+    """First and last day of the month."""
+    return date(year, month, 1), date(year, month, monthrange(year, month)[1])
+
+
+def month_window(
+    months: int, end_year: int, end_month: int
+) -> list[tuple[int, int]]:
+    """Consecutive months ending at (end_year, end_month), oldest first."""
+    last = end_year * 12 + end_month - 1
+    return [
+        (index // 12, index % 12 + 1)
+        for index in range(last - months + 1, last + 1)
+    ]
+
+
+def periods_overlap(
+    a_start: date, a_end: date, b_start: date, b_end: date
+) -> bool:
+    """Whether the two periods share at least one day."""
+    return a_start <= b_end and b_start <= a_end
