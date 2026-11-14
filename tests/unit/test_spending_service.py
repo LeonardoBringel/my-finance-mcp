@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from my_finance_mcp.data.rows import TransactionRow
 from my_finance_mcp.services.category_totals import CategoryTotal
 from my_finance_mcp.services.spending import (
@@ -60,22 +62,29 @@ def test_categories_come_largest_first_with_counts_and_no_others():
     )
 
 
-def test_equal_totals_follow_the_name_order():
-    rows = [
-        tx("50.00", 4, "mercado"),
-        tx("50.00", 3, "Lázer"),
-        tx("50.00", 2, "Lazer"),
-        tx("80.00", 1, "Zoológico"),
-    ]
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        # The id and the case-sensitive name would both put Moradia first.
+        (
+            [tx("50.00", 1, "Moradia"), tx("50.00", 9, "mercado")],
+            ["mercado", "Moradia"],
+        ),
+        # Same name once accents are dropped: the original name decides,
+        # although the id would put Lázer first.
+        (
+            [tx("50.00", 2, "Lázer"), tx("50.00", 3, "Lazer")],
+            ["Lazer", "Lázer"],
+        ),
+    ],
+    ids=["case-insensitive-name", "accented-name"],
+)
+def test_equal_totals_follow_the_name_order_not_the_id(rows, expected):
+    rows = [*rows, tx("80.00", 5, "Zoológico")]
 
     breakdown = spending_by_category(rows, "saida", 10)
 
-    assert [(e.name, e.key) for e in breakdown.entries] == [
-        ("Zoológico", 1),
-        ("Lazer", 2),
-        ("Lázer", 3),
-        ("mercado", 4),
-    ]
+    assert [e.name for e in breakdown.entries] == ["Zoológico", *expected]
 
 
 def test_categories_beyond_top_n_are_summed_into_others():

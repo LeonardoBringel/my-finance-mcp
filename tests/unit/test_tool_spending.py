@@ -197,6 +197,30 @@ def test_categories_past_top_n_are_summed_into_others_with_their_share():
     assert data["total"] == 780.0
 
 
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        # The id and the case-sensitive name would both put Moradia first.
+        (
+            [tx("50.00", 1, "Moradia"), tx("50.00", 9, "mercado")],
+            ["mercado", "Moradia"],
+        ),
+        # Same name once accents are dropped: the original name decides,
+        # although the id would put Lázer first.
+        (
+            [tx("50.00", 2, "Lázer"), tx("50.00", 3, "Lazer")],
+            ["Lazer", "Lázer"],
+        ),
+    ],
+    ids=["case-insensitive-name", "accented-name"],
+)
+def test_categories_with_equal_totals_follow_the_name_order(rows, expected):
+    data = Harness(FakeUserData(rows)).call_ok(SEPTEMBER)["data"]
+
+    assert [c["category"] for c in data["categories"]] == expected
+    assert [c["total"] for c in data["categories"]] == [50.0, 50.0]
+
+
 def test_investments_in_a_month_with_only_expenses_return_zeros_and_no_data():
     rows = [*HOUSING_AND_GROCERIES, uncategorized("20.00")]
 
