@@ -26,6 +26,7 @@ from my_finance_mcp.data.repositories.categories_repository import (
 from my_finance_mcp.data.repositories.transactions_repository import (
     SELECT_AVAILABLE_YEARS,
     SELECT_BY_YEARS,
+    SELECT_INSTALLMENTS,
 )
 from my_finance_mcp.data.user_data import DbUserData
 from my_finance_mcp.server.app import build_mcp_server
@@ -101,6 +102,7 @@ class YearFilteringEngine(FakeEngine):
 
     The real query filters by year in SQL, and the repository files each row
     under one of the years it asked for, so it cannot take any other year.
+    The installment query gets the rows of every installment group.
     """
 
     def __init__(self, dataset: Dataset) -> None:
@@ -111,6 +113,12 @@ class YearFilteringEngine(FakeEngine):
             {
                 SELECT_BY_YEARS: [
                     _transaction_row(row, categories) for row in transactions
+                ],
+                # The real query keeps only the rows of an installment group.
+                SELECT_INSTALLMENTS: [
+                    _transaction_row(row, categories)
+                    for row in transactions
+                    if row["installment_group"] is not None
                 ],
                 SELECT_CATEGORIES: [
                     (c["id"], encrypt(c["name"]), encrypt(c["type"]))
