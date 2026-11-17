@@ -254,6 +254,41 @@ def test_limit_below_the_matches_returns_that_many_and_counts_all():
     assert content["meta"]["truncated"] is True
 
 
+def test_category_filter_keeps_only_rows_of_the_chosen_categories():
+    rows = [
+        tx(1, "30.00", "Almoço", category_id=1),
+        tx(2, "200.00", "Atacadão", category_id=2),
+        tx(3, "45.50", "Hortifruti", category_id=2),
+    ]
+
+    content = Harness(FakeUserData(rows)).call_ok(
+        {**SEPTEMBER, "categories": ["Mercado"]}
+    )
+
+    assert ids(content) == [3, 2]
+    assert content["data"]["total_count"] == 2
+    assert content["data"]["total_value"] == 245.5
+
+
+def test_income_flow_returns_only_income_rows_marked_as_income():
+    rows = [
+        tx(1, "5000.00", "Empresa X", category_id=3),
+        tx(2, "800.00", "Freela", category_id=3),
+        tx(3, "30.00", "Almoço", category_id=1),
+    ]
+
+    content = Harness(FakeUserData(rows)).call_ok(
+        {**SEPTEMBER, "flow": "entrada"}
+    )
+
+    items = content["data"]["transactions"]
+    assert [(t["id"], t["flow"]) for t in items] == [
+        (2, "entrada"),
+        (1, "entrada"),
+    ]
+    assert content["data"]["total_value"] == 5800.0
+
+
 def test_installment_is_number_over_total_only_when_both_are_known():
     rows = [
         tx(4, "450.00", "Notebook", category_id=4, installment=(3, 10)),
