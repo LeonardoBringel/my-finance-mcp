@@ -207,6 +207,19 @@ def test_descriptions_past_top_n_are_summed_into_others_with_their_share():
     data = Harness(FakeUserData(rows)).call_ok(SEPTEMBER)["data"]
 
     assert len(data["descriptions"]) == 10
+    # Shares are of the whole 780, not of the 750 shown.
+    assert [item["share_pct"] for item in data["descriptions"]] == [
+        15.4,
+        14.1,
+        12.8,
+        11.5,
+        10.3,
+        9.0,
+        7.7,
+        6.4,
+        5.1,
+        3.8,
+    ]
     assert data["others"] == {
         "description_count": 2,
         "total": 30.0,
