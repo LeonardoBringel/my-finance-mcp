@@ -228,6 +228,39 @@ def test_descriptions_past_top_n_are_summed_into_others_with_their_share():
     assert data["total"] == 780.0
 
 
+def test_top_n_below_the_descriptions_shows_that_many_and_sums_the_rest():
+    rows = [tx(f"Loja {i}", f"{10 * (5 - i)}.00") for i in range(5)]
+
+    content = Harness(FakeUserData(rows)).call_ok({**SEPTEMBER, "top_n": 3})
+    data = content["data"]
+
+    assert [item["description"] for item in data["descriptions"]] == [
+        "Loja 0",
+        "Loja 1",
+        "Loja 2",
+    ]
+    assert data["others"]["description_count"] == 2
+    assert data["others"]["total"] == 30.0
+
+
+def test_income_flow_ranks_only_income_descriptions():
+    rows = [
+        tx("Empresa X", "5000.00", category_id=3),
+        tx("Freela", "800.00", category_id=3),
+        tx("Atacadão", "230.00"),
+    ]
+
+    harness = Harness(FakeUserData(rows))
+    data = harness.call_ok({**SEPTEMBER, "flow": "entrada"})["data"]
+
+    assert data["flow"] == "entrada"
+    assert data["total"] == 5800.0
+    assert [(i["description"], i["total"]) for i in data["descriptions"]] == [
+        ("Empresa X", 5000.0),
+        ("Freela", 800.0),
+    ]
+
+
 LONG_TEXT = "Linha\nDois\x1b" + "y" * 500
 
 

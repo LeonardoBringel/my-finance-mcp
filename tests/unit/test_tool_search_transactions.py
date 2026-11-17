@@ -218,6 +218,42 @@ def test_truncated_tells_whether_more_rows_matched_than_the_limit(
     assert len(content["data"]["transactions"]) == 20
 
 
+TIED_ROWS = (
+    tx(1, "30.00", day=date(2026, 9, 10)),
+    tx(2, "50.00", day=date(2026, 9, 5)),
+    tx(3, "10.00", day=date(2026, 9, 10)),
+    tx(4, "30.00", day=date(2026, 9, 20)),
+    tx(5, "10.00", day=date(2026, 9, 5)),
+)
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        ("date_desc", [4, 3, 1, 5, 2]),
+        ("date_asc", [5, 2, 3, 1, 4]),
+        ("value_desc", [2, 4, 1, 5, 3]),
+        ("value_asc", [5, 3, 4, 1, 2]),
+    ],
+)
+def test_sort_orders_as_named_and_breaks_ties_by_highest_id(sort, expected):
+    content = Harness(FakeUserData(TIED_ROWS)).call_ok(
+        {**SEPTEMBER, "sort": sort}
+    )
+
+    assert ids(content) == expected
+
+
+def test_limit_below_the_matches_returns_that_many_and_counts_all():
+    rows = [tx(i, "1.00") for i in range(1, 9)]
+
+    content = Harness(FakeUserData(rows)).call_ok({**SEPTEMBER, "limit": 5})
+
+    assert len(content["data"]["transactions"]) == 5
+    assert content["data"]["total_count"] == 8
+    assert content["meta"]["truncated"] is True
+
+
 def test_installment_is_number_over_total_only_when_both_are_known():
     rows = [
         tx(4, "450.00", "Notebook", category_id=4, installment=(3, 10)),
