@@ -25,3 +25,10 @@ TrendCategories = Annotated[
         description="Categorias a detalhar. Omitido, usa os totais.",
     ),
 ]
+CategoryNames = Annotated[
+    list[str] | None,
+    Field(
+        max_length=10,
+        description="Nomes das categorias, como o usuário vê.",
+    ),
+]

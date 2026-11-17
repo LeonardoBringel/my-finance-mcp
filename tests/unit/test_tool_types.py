@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from my_finance_mcp.server import tools
 from my_finance_mcp.server.tools._types import (
+    CategoryNames,
     CategoryTypeFilter,
     EndDate,
     StartDate,
@@ -81,6 +82,31 @@ def test_trend_categories_schema_is_a_list_of_up_to_five_texts_or_null():
     assert schema["description"] == (
         "Categorias a detalhar. Omitido, usa os totais."
     )
+
+
+TEN_NAMES = [f"Categoria {i}" for i in range(10)]
+
+
+def test_category_names_accepts_null_and_up_to_ten_names():
+    adapter = TypeAdapter(CategoryNames)
+
+    assert adapter.validate_python(None) is None
+    assert adapter.validate_python(TEN_NAMES) == TEN_NAMES
+
+
+def test_category_names_rejects_eleven_names():
+    with pytest.raises(ValidationError):
+        TypeAdapter(CategoryNames).validate_python([*TEN_NAMES, "Pets"])
+
+
+def test_category_names_schema_is_a_list_of_up_to_ten_texts_or_null():
+    schema = TypeAdapter(CategoryNames).json_schema()
+
+    array_branch = next(b for b in schema["anyOf"] if b.get("type") == "array")
+    assert array_branch["items"] == {"type": "string"}
+    assert array_branch["maxItems"] == 10
+    assert {"type": "null"} in schema["anyOf"]
+    assert schema["description"] == "Nomes das categorias, como o usuário vê."
 
 
 def test_tools_package_does_not_import_the_mcp_sdk():
