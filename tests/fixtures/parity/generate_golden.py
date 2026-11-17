@@ -42,6 +42,7 @@ SUMMARY_FIELDS = (
 )
 ANNUAL_FIELDS = ("entrada", "saida", "investimento", "saldo", "saldo_acumulado")
 BY_CATEGORY = ("expenses_by_cat", "income_by_cat")
+INSTALLMENT_FIELDS = ("installment_value", "future_total_value")
 
 
 def dataset_months(transactions: list[dict]) -> list[tuple[int, int]]:
@@ -141,7 +142,38 @@ def dashboard(checkout: Path, dataset: dict) -> dict:
         }
         # The annual series depends on the year only.
         annual[str(year)] = data["annual"]
-    return {"months": months, "annual": annual}
+
+    # The installment list reads today from datetime.now(); it sees the
+    # reference date during the call only.
+    original = transactions_repository.datetime
+    transactions_repository.datetime = frozen_datetime(reference)
+    try:
+        groups = repository.list_installment_groups_with_future_installments(
+            user_id
+        )
+    finally:
+        transactions_repository.datetime = original
+    # The group id is an internal key the server never shows.
+    installments = [
+        {
+            key: value
+            for key, value in group.items()
+            if key != "installment_group"
+        }
+        for group in groups
+    ]
+    return {"months": months, "annual": annual, "installments": installments}
+
+
+def frozen_datetime(today: date) -> type[datetime]:
+    """datetime whose now() is the start of today; everything else unchanged."""
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(today.year, today.month, today.day, tzinfo=tz)
+
+    return FrozenDatetime
 
 
 def checkout_commit(checkout: Path) -> str:
@@ -186,6 +218,13 @@ def half_cent_values(golden: dict) -> list[str]:
                         f"{year}-{point['month']} annual.{field}: "
                         f"{point[field]!r}"
                     )
+    for group in golden["installments"]:
+        for field in INSTALLMENT_FIELDS:
+            if near_half_cent(group[field]):
+                found.append(
+                    f"installments[{group['description']}].{field}: "
+                    f"{group[field]!r}"
+                )
     return found
 
 

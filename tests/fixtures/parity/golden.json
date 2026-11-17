@@ -221,6 +221,26 @@
       }
     ]
   },
+  "installments": [
+    {
+      "category": "Eletrônicos",
+      "current_installment": 8,
+      "description": "Geladeira",
+      "future_count": 2,
+      "future_total_value": 399.98,
+      "installment_total": 10,
+      "installment_value": 199.99
+    },
+    {
+      "category": "Eletrônicos",
+      "current_installment": 1,
+      "description": "Notebook",
+      "future_count": 2,
+      "future_total_value": 1666.66,
+      "installment_total": 3,
+      "installment_value": 833.33
+    }
+  ],
   "months": {
     "2025-01": {
       "expenses_by_cat": [

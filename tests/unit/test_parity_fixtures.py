@@ -20,6 +20,15 @@ COMPARED_SUMMARY_FIELDS = {
     "saldo",
     "avg_daily_expense",
 }
+COMPARED_INSTALLMENT_FIELDS = {
+    "description",
+    "category",
+    "installment_total",
+    "installment_value",
+    "future_count",
+    "future_total_value",
+    "current_installment",
+}
 TRANSACTION_KEYS = {
     "id",
     "category_id",
@@ -178,6 +187,20 @@ def test_golden_daily_average_counts_days_up_to_the_reference_date():
 def test_golden_records_the_reference_date_and_the_my_finance_commit():
     assert GOLDEN["reference_date"] == DATASET["reference_date"]
     assert re.fullmatch(r"[0-9a-f]{40}", GOLDEN["my_finance_commit"])
+
+
+def test_golden_has_the_installment_groups_still_to_come_without_ids():
+    # Television ended in January 2026; fridge and notebook still have
+    # November and December ahead of the reference date.
+    groups = GOLDEN["installments"]
+
+    assert sorted(group["description"] for group in groups) == [
+        "Geladeira",
+        "Notebook",
+    ]
+    for group in groups:
+        assert set(group) == COMPARED_INSTALLMENT_FIELDS
+        assert group["future_count"] == 2
 
 
 def test_golden_has_the_annual_series_of_2025_and_2026():
