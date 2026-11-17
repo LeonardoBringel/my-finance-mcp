@@ -167,6 +167,9 @@ def test_production_catalog_is_closed_and_publishes_output_schemas():
         "get_spending_by_category",
         "get_monthly_trend",
         "compare_periods",
+        "search_transactions",
+        "get_top_descriptions",
+        "get_installments_overview",
     ]
     assert_closed_catalog(tools)
     for tool in tools:
@@ -245,23 +248,31 @@ def test_tool_without_read_only_annotations_fails(annotations):
 USER_A = 42
 USER_B = 99
 SEPTEMBER = {"start_date": "2026-09-01", "end_date": "2026-09-30"}
-B_MARKERS = ["ZZCATB", "987654.32"]
+B_MARKERS = ["ZZDESCB", "ZZCATB", "987654.32"]
 
 
-def tx(id: int, category: CategoryRow, value: str) -> TransactionRow:
+def tx(
+    id: int,
+    category: CategoryRow,
+    value: str,
+    description: str | None = None,
+    day: date = date(2026, 9, 10),
+    installment: tuple[str, int, int] | None = None,
+) -> TransactionRow:
+    group, number, total = installment or (None, None, None)
     return TransactionRow(
         id=id,
-        year=2026,
-        date=date(2026, 9, 10),
+        year=day.year,
+        date=day,
         value=Decimal(value),
-        description=None,
+        description=description,
         category_id=category.id,
         category_name=category.name,
         category_type=category.type,
         flow=category.flow,
-        installment_group=None,
-        installment_number=None,
-        installment_total=None,
+        installment_group=group,
+        installment_number=number,
+        installment_total=total,
     )
 
 
@@ -269,12 +280,45 @@ MERCADO = CategoryRow(id=1, name="Mercado", type="saida", flow="saida")
 SALARIO = CategoryRow(id=2, name="Salário", type="entrada", flow="entrada")
 ZZCATB = CategoryRow(id=3, name="ZZCATB", type="saida", flow="saida")
 
+# Each user has an installment still to come, in November.
 RECORDS = {
     USER_A: (
         [MERCADO, SALARIO],
-        (tx(1, MERCADO, "120.50"), tx(2, SALARIO, "5000.00")),
+        (
+            tx(1, MERCADO, "120.50", "Atacadão"),
+            tx(2, SALARIO, "5000.00", "Empresa"),
+            tx(
+                4,
+                MERCADO,
+                "80.00",
+                "Geladeira",
+                day=date(2026, 10, 10),
+                installment=("a-1", 1, 2),
+            ),
+            tx(
+                5,
+                MERCADO,
+                "80.00",
+                "Geladeira",
+                day=date(2026, 11, 10),
+                installment=("a-1", 2, 2),
+            ),
+        ),
     ),
-    USER_B: ([ZZCATB], (tx(3, ZZCATB, "987654.32"),)),
+    USER_B: (
+        [ZZCATB],
+        (
+            tx(3, ZZCATB, "987654.32", "ZZDESCB", installment=("b-1", 1, 2)),
+            tx(
+                6,
+                ZZCATB,
+                "987654.32",
+                "ZZDESCB",
+                day=date(2026, 11, 10),
+                installment=("b-1", 2, 2),
+            ),
+        ),
+    ),
 }
 
 
@@ -301,7 +345,8 @@ class RecordsData:
         return sorted({row.year for row in self._rows})
 
     def installments(self) -> LoadedRows:
-        raise AssertionError("no base tool reads installments")
+        rows = tuple(r for r in self._rows if r.installment_group is not None)
+        return LoadedRows(rows=rows, skipped=0)
 
 
 def production_server(user_id: int = USER_A):
@@ -332,6 +377,11 @@ AGGREGATE_CALLS = [
             "target_end_date": "2026-09-30",
         },
     ),
+]
+TRANSACTION_CALLS = [
+    ("search_transactions", SEPTEMBER),
+    ("get_top_descriptions", SEPTEMBER),
+    ("get_installments_overview", {}),
 ]
 
 
@@ -366,7 +416,11 @@ def call_failing_tool(server, name, arguments):
 
 
 def test_identical_calls_return_identical_structured_content():
-    calls = [call for call in BASE_CALLS + AGGREGATE_CALLS for _ in range(2)]
+    calls = [
+        call
+        for call in BASE_CALLS + AGGREGATE_CALLS + TRANSACTION_CALLS
+        for _ in range(2)
+    ]
 
     results = call_tools(production_server(), calls)
 
@@ -426,6 +480,52 @@ def test_aggregate_calls_as_one_user_never_show_another_users_data():
     for result in as_b:
         [block] = result.content
         assert any(marker in block.text for marker in B_MARKERS)
+
+
+def test_transaction_calls_as_one_user_never_show_another_users_data():
+    as_a = call_tools(production_server(USER_A), TRANSACTION_CALLS)
+    as_b = call_tools(production_server(USER_B), TRANSACTION_CALLS)
+
+    search, ranking, overview = (r.structured_content for r in as_a)
+    assert [
+        (t["description"], t["value"]) for t in search["data"]["transactions"]
+    ] == [("Atacadão", 120.5)]
+    assert [
+        (d["description"], d["total"]) for d in ranking["data"]["descriptions"]
+    ] == [("Atacadão", 120.5)]
+    assert [
+        (g["description"], g["category"], g["remaining_total"])
+        for g in overview["data"]["groups"]
+    ] == [("Geladeira", "Mercado", 80.0)]
+    for result in as_a:
+        [block] = result.content
+        serialized = json.dumps(result.structured_content, ensure_ascii=False)
+        for marker in B_MARKERS:
+            assert marker not in block.text
+            assert marker not in serialized
+    for result in as_b:
+        [block] = result.content
+        assert all(marker in block.text for marker in B_MARKERS)
+
+
+@pytest.mark.parametrize(
+    "tool", ["search_transactions", "get_top_descriptions"]
+)
+def test_another_users_category_is_unknown_to_the_transaction_tools(tool):
+    exact = call_failing_tool(
+        production_server(USER_A), tool, {**SEPTEMBER, "categories": ["ZZCATB"]}
+    )
+
+    # The message repeats the name that was asked for; no hint follows it.
+    assert exact == "UNKNOWN_CATEGORY: Categoria 'ZZCATB' não encontrada."
+    # As B a near miss suggests ZZCATB, so the missing hint above is the
+    # user boundary at work.
+    as_b = call_failing_tool(
+        production_server(USER_B),
+        tool,
+        {**SEPTEMBER, "categories": ["ZZCATBX"]},
+    )
+    assert as_b.endswith("Categorias parecidas: ZZCATB.")
 
 
 def test_another_users_category_is_unknown_and_never_suggested():

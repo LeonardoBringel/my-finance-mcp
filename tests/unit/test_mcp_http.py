@@ -35,10 +35,13 @@ TOOLS_LIST_RESULT = (
     [
         "compare_periods",
         "get_date_context",
+        "get_installments_overview",
         "get_monthly_trend",
         "get_period_summary",
         "get_spending_by_category",
+        "get_top_descriptions",
         "list_categories",
+        "search_transactions",
     ],
 )
 
