@@ -157,6 +157,19 @@ def test_reference_installment_is_the_lowest_number_whatever_the_order():
     assert group.current_installment == 1
 
 
+def test_category_comes_from_the_reference_installment():
+    # The reference is neither the first nor the last row of the group.
+    rows = [
+        tx("g", date(2026, 11, 5), "50.00", 2, 3, category_name="Casa"),
+        tx("g", date(2026, 10, 5), "50.00", 1, 3, category_name="Eletrônicos"),
+        tx("g", date(2026, 12, 5), "50.00", 3, 3, category_name="Lazer"),
+    ]
+
+    [group] = installments_overview(rows, TODAY, 12).groups
+
+    assert group.category == "Eletrônicos"
+
+
 def test_reference_without_numbers_is_the_earliest_then_the_lowest_id():
     rows = [
         tx("g", date(2026, 11, 5), "10.00", None, None, "Mais tarde", row_id=1),
