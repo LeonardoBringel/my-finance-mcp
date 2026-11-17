@@ -281,6 +281,18 @@ def test_min_value_above_max_value_is_refused_before_reading():
     )
 
 
+def test_equal_min_and_max_values_return_only_rows_of_that_value():
+    rows = [tx(1, "58.89"), tx(2, "58.90"), tx(3, "58.91")]
+
+    content = Harness(FakeUserData(rows)).call_ok(
+        {**SEPTEMBER, "min_value": 58.9, "max_value": 58.9}
+    )
+
+    assert ids(content) == [2]
+    assert content["data"]["total_count"] == 1
+    assert content["data"]["total_value"] == 58.9
+
+
 def test_unknown_category_is_refused_before_reading():
     harness = Harness(FakeUserData(IFOOD_OCTOBER))
 
