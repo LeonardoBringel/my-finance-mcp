@@ -265,6 +265,148 @@ def test_installments_pass_the_instance_scope(monkeypatch):
     assert calls == [(ENGINE, FERNET, USER_ID)]
 
 
+def years_available(monkeypatch, years: list[int]) -> list[tuple]:
+    """Serves a fixed year list and records the scope of each request."""
+    calls = []
+
+    def list_available_years(engine, user_id):
+        calls.append((engine, user_id))
+        return years
+
+    monkeypatch.setattr(
+        transactions_repository, "list_available_years", list_available_years
+    )
+    return calls
+
+
+def test_first_date_is_the_oldest_of_the_first_year_alone(
+    monkeypatch, fake_years
+):
+    years_available(monkeypatch, [2024, 2025])
+    fake_years.by_year = {
+        2024: LoadedRows(
+            rows=(
+                tx(1, 2024, date(2024, 5, 20)),
+                tx(2, 2024, date(2024, 2, 3)),
+                tx(3, 2024, date(2024, 11, 1)),
+            ),
+            skipped=0,
+        ),
+        2025: LoadedRows(rows=(tx(4, 2025, date(2025, 1, 1)),), skipped=0),
+    }
+
+    first = make_data().first_transaction_date()
+
+    assert first == date(2024, 2, 3)
+    assert fake_years.calls == [(ENGINE, FERNET, USER_ID, [2024])]
+
+
+def test_no_years_means_no_first_date_and_no_row_read(monkeypatch, fake_years):
+    years_available(monkeypatch, [])
+
+    first = make_data().first_transaction_date()
+
+    assert first is None
+    assert fake_years.calls == []
+
+
+def test_year_with_only_unreadable_rows_is_passed_over(monkeypatch, fake_years):
+    years_available(monkeypatch, [2024, 2025, 2026])
+    fake_years.by_year = {
+        2024: LoadedRows(rows=(), skipped=3),
+        2025: LoadedRows(
+            rows=(
+                tx(1, 2025, date(2025, 6, 10)),
+                tx(2, 2025, date(2025, 3, 4)),
+            ),
+            skipped=0,
+        ),
+        2026: LoadedRows(rows=(tx(3, 2026, date(2026, 1, 2)),), skipped=0),
+    }
+
+    first = make_data().first_transaction_date()
+    years_read = [year for call in fake_years.calls for year in call[3]]
+
+    assert first == date(2025, 3, 4)
+    assert years_read == [2024, 2025]
+
+
+def test_row_filed_under_a_year_counts_with_its_earlier_date(
+    monkeypatch, fake_years
+):
+    years_available(monkeypatch, [2024])
+    fake_years.by_year = {
+        2024: LoadedRows(
+            rows=(
+                tx(1, 2024, date(2024, 1, 10)),
+                # Filed under 2024 although the date is in 2023.
+                tx(2, 2024, date(2023, 12, 30)),
+            ),
+            skipped=0,
+        )
+    }
+
+    assert make_data().first_transaction_date() == date(2023, 12, 30)
+
+
+def test_year_loaded_for_a_period_is_not_read_again(monkeypatch, fake_years):
+    years_available(monkeypatch, [2024, 2025])
+    fake_years.by_year = {
+        2024: LoadedRows(
+            rows=(
+                tx(1, 2024, date(2024, 3, 1)),
+                tx(2, 2024, date(2023, 12, 30)),
+            ),
+            skipped=0,
+        )
+    }
+    data = make_data()
+    data.transactions_between(date(2024, 1, 1), date(2024, 12, 31))
+
+    first = data.first_transaction_date()
+
+    # The period load dropped the 2023 row; the cached year still holds it.
+    assert first == date(2023, 12, 30)
+    assert fake_years.calls == [(ENGINE, FERNET, USER_ID, [2024])]
+
+
+def test_year_read_for_the_first_date_serves_a_later_period(
+    monkeypatch, fake_years
+):
+    years_available(monkeypatch, [2024, 2025])
+    year_2024 = LoadedRows(
+        rows=(
+            tx(1, 2024, date(2024, 3, 1)),
+            tx(2, 2024, date(2024, 7, 9)),
+        ),
+        skipped=1,
+    )
+    fake_years.by_year = {2024: year_2024}
+    cache = CallCache()
+    data = make_data(cache)
+    data.first_transaction_date()
+
+    loaded = data.transactions_between(date(2024, 7, 1), date(2024, 7, 31))
+
+    assert fake_years.calls == [(ENGINE, FERNET, USER_ID, [2024])]
+    assert cache == {("transactions", USER_ID, 2024): year_2024}
+    assert [row.id for row in loaded.rows] == [2]
+    assert loaded.skipped == 1
+
+
+def test_first_date_reads_pass_the_instance_user(monkeypatch, fake_years):
+    year_calls = years_available(monkeypatch, [2024])
+    fake_years.by_year = {
+        2024: LoadedRows(rows=(tx(1, 2024, date(2024, 4, 4)),), skipped=0)
+    }
+
+    first = make_data(user_id=7).first_transaction_date()
+
+    assert first == date(2024, 4, 4)
+    assert year_calls == [(ENGINE, 7)]
+    assert fake_years.calls == [(ENGINE, FERNET, 7, [2024])]
+
+
 def test_module_keeps_no_rows_of_its_own():
     module_values = [
         value

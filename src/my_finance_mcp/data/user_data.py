@@ -29,6 +29,8 @@ class UserData(Protocol):
 
     def installments(self) -> LoadedRows: ...
 
+    def first_transaction_date(self) -> date | None: ...
+
 
 class DbUserData:
     """Reads one user's data; decrypted rows live only in the call cache."""
@@ -64,6 +66,25 @@ class DbUserData:
         )
         skipped = sum(year_rows.skipped for year_rows in per_year)
         return LoadedRows(rows=rows, skipped=skipped)
+
+    def first_transaction_date(self) -> date | None:
+        """Oldest readable date of the user, reading years oldest first.
+
+        Returns:
+            The smallest date of the first year with a readable row, or
+            None when the user has no readable row.
+        """
+        for year in self.available_years():
+            key = self._year_key(year)
+            if key not in self._cache:
+                self._cache[key] = transactions_repository.list_by_years(
+                    self._engine, self._fernet, self._user_id, [year]
+                )[year]
+            rows = self._cache[key].rows
+            if rows:
+                # A row filed under this year may carry an earlier date.
+                return min(row.date for row in rows)
+        return None
 
     def categories(self) -> list[CategoryRow]:
         return categories_repository.list_categories(
