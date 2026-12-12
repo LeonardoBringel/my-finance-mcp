@@ -13,11 +13,15 @@ def to_output(value: Decimal) -> float:
     return rounded + 0.0
 
 
+def round_one(value: Decimal) -> float:
+    """Round to one decimal place, half up, for shares and scores."""
+    rounded = float(value.quantize(_ONE_PLACE, rounding=ROUND_HALF_UP))
+    # Same as in to_output: a tiny negative value must not print "-0.0".
+    return rounded + 0.0
+
+
 def pct(numerator: Decimal, denominator: Decimal) -> float | None:
     """Percentage with one decimal place, half up; None without a base."""
     if denominator == 0:
         return None
-    share = numerator / denominator * 100
-    rounded = float(share.quantize(_ONE_PLACE, rounding=ROUND_HALF_UP))
-    # Same as in to_output: a tiny negative share must not print "-0.0".
-    return rounded + 0.0
+    return round_one(numerator / denominator * 100)

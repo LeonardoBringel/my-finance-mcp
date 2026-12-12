@@ -5,7 +5,29 @@ from decimal import Decimal
 
 import pytest
 
-from my_finance_mcp.domain.money import pct, to_output
+from my_finance_mcp.domain.money import pct, round_one, to_output
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (Decimal("21.6129"), 21.6),
+        # Half up, not banker's rounding: 2.25 would round to 2.2 otherwise.
+        (Decimal("2.25"), 2.3),
+    ],
+)
+def test_one_place_rounds_half_up_as_float(value, expected):
+    result = round_one(value)
+
+    assert result == expected
+    assert type(result) is float
+
+
+def test_one_place_rounding_to_negative_zero_returns_positive_zero():
+    result = round_one(Decimal("-0.04"))
+
+    assert result == 0.0
+    assert math.copysign(1, result) == 1
 
 
 @pytest.mark.parametrize(
