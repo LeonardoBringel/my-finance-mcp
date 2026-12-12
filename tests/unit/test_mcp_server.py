@@ -155,11 +155,13 @@ def sample_server(
     )
 
 
-def test_production_catalog_lists_exactly_the_nine_tools():
+def test_production_catalog_lists_exactly_the_eleven_tools():
     server = build_mcp_server(make_runtime())
 
     assert sorted(tool.name for tool in list_tools(server)) == [
         "compare_periods",
+        "detect_anomalies",
+        "detect_recurring_expenses",
         "get_date_context",
         "get_installments_overview",
         "get_monthly_trend",

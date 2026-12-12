@@ -34,6 +34,8 @@ TOOLS_LIST_RESULT = (
     1,
     [
         "compare_periods",
+        "detect_anomalies",
+        "detect_recurring_expenses",
         "get_date_context",
         "get_installments_overview",
         "get_monthly_trend",

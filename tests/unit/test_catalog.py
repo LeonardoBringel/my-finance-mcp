@@ -170,6 +170,8 @@ def test_production_catalog_is_closed_and_publishes_output_schemas():
         "search_transactions",
         "get_top_descriptions",
         "get_installments_overview",
+        "detect_recurring_expenses",
+        "detect_anomalies",
     ]
     assert_closed_catalog(tools)
     for tool in tools:
@@ -280,7 +282,10 @@ MERCADO = CategoryRow(id=1, name="Mercado", type="saida", flow="saida")
 SALARIO = CategoryRow(id=2, name="Salário", type="entrada", flow="entrada")
 ZZCATB = CategoryRow(id=3, name="ZZCATB", type="saida", flow="saida")
 
-# Each user has an installment still to come, in November.
+# Each user has an installment still to come, in November. The months before
+# September give each user a monthly expense and an August spike: Netflix and
+# a TV in Mercado for A, and for B a ZZDESCB whose August amount is the spike.
+# None of them falls in September, the month the other checks read.
 RECORDS = {
     USER_A: (
         [MERCADO, SALARIO],
@@ -303,6 +308,11 @@ RECORDS = {
                 day=date(2026, 11, 10),
                 installment=("a-1", 2, 2),
             ),
+            *(
+                tx(id, MERCADO, "55.90", "Netflix", day=date(2026, month, 3))
+                for id, month in zip(range(7, 13), range(3, 9))
+            ),
+            tx(13, MERCADO, "900.00", "TV", day=date(2026, 8, 20)),
         ),
     ),
     USER_B: (
@@ -317,6 +327,11 @@ RECORDS = {
                 day=date(2026, 11, 10),
                 installment=("b-1", 2, 2),
             ),
+            *(
+                tx(id, ZZCATB, "100.00", "ZZDESCB", day=date(2026, month, 5))
+                for id, month in zip(range(14, 20), range(2, 8))
+            ),
+            tx(20, ZZCATB, "987654.32", "ZZDESCB", day=date(2026, 8, 5)),
         ),
     ),
 }
@@ -347,6 +362,9 @@ class RecordsData:
     def installments(self) -> LoadedRows:
         rows = tuple(r for r in self._rows if r.installment_group is not None)
         return LoadedRows(rows=rows, skipped=0)
+
+    def first_transaction_date(self) -> date | None:
+        return min((row.date for row in self._rows), default=None)
 
 
 def production_server(user_id: int = USER_A):
@@ -383,6 +401,11 @@ TRANSACTION_CALLS = [
     ("get_top_descriptions", SEPTEMBER),
     ("get_installments_overview", {}),
 ]
+AUGUST_2026 = {"year": 2026, "month": 8}
+PATTERN_CALLS = [
+    ("detect_recurring_expenses", {}),
+    ("detect_anomalies", AUGUST_2026),
+]
 
 
 def call_tools(server, calls):
@@ -418,7 +441,9 @@ def call_failing_tool(server, name, arguments):
 def test_identical_calls_return_identical_structured_content():
     calls = [
         call
-        for call in BASE_CALLS + AGGREGATE_CALLS + TRANSACTION_CALLS
+        for call in (
+            BASE_CALLS + AGGREGATE_CALLS + TRANSACTION_CALLS + PATTERN_CALLS
+        )
         for _ in range(2)
     ]
 
@@ -508,6 +533,77 @@ def test_transaction_calls_as_one_user_never_show_another_users_data():
         assert all(marker in block.text for marker in B_MARKERS)
 
 
+def test_pattern_calls_as_one_user_never_show_another_users_data():
+    as_a = call_tools(production_server(USER_A), PATTERN_CALLS)
+    as_b = call_tools(production_server(USER_B), PATTERN_CALLS)
+
+    recurring, anomalies = (r.structured_content for r in as_a)
+    assert [
+        (i["description"], i["category"], i["months_seen"], i["amount"]["avg"])
+        for i in recurring["data"]["items"]
+    ] == [("Netflix", "Mercado", 5, 55.9)]
+    [anomaly] = anomalies["data"]["anomalies"]
+    assert (anomaly["category"], anomaly["kind"], anomaly["total"]) == (
+        "Mercado",
+        "acima_do_padrao",
+        955.9,
+    )
+    assert [
+        (t["description"], t["value"]) for t in anomaly["top_transactions"]
+    ] == [("TV", 900.0), ("Netflix", 55.9)]
+    for result in as_a:
+        [block] = result.content
+        serialized = json.dumps(result.structured_content, ensure_ascii=False)
+        for marker in B_MARKERS:
+            assert marker not in block.text
+            assert marker not in serialized
+    # As B the same calls find the marked recurrence and anomaly, so the
+    # absence above is the user boundary at work.
+    b_recurring, b_anomalies = (r.structured_content for r in as_b)
+    [item] = b_recurring["data"]["items"]
+    assert (item["description"], item["category"], item["amount"]["last"]) == (
+        "ZZDESCB",
+        "ZZCATB",
+        987654.32,
+    )
+    [b_anomaly] = b_anomalies["data"]["anomalies"]
+    assert (b_anomaly["category"], b_anomaly["total"]) == ("ZZCATB", 987654.32)
+    assert b_anomaly["top_transactions"][0]["description"] == "ZZDESCB"
+    for result in as_b:
+        [block] = result.content
+        assert all(marker in block.text for marker in B_MARKERS)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    PATTERN_CALLS,
+    ids=["recurring", "anomalies"],
+)
+def test_another_users_category_is_unknown_to_the_pattern_tools(
+    tool, arguments
+):
+    server_a = production_server(USER_A)
+
+    exact = call_failing_tool(
+        server_a, tool, {**arguments, "categories": ["ZZCATB"]}
+    )
+    near = call_failing_tool(
+        server_a, tool, {**arguments, "categories": ["ZZCATBX"]}
+    )
+
+    # The message repeats the name that was asked for; no hint follows it.
+    assert exact == "UNKNOWN_CATEGORY: Categoria 'ZZCATB' não encontrada."
+    assert near == "UNKNOWN_CATEGORY: Categoria 'ZZCATBX' não encontrada."
+    # As B the same near miss suggests ZZCATB, so the missing hint above is
+    # the user boundary at work.
+    as_b = call_failing_tool(
+        production_server(USER_B),
+        tool,
+        {**arguments, "categories": ["ZZCATBX"]},
+    )
+    assert as_b.endswith("Categorias parecidas: ZZCATB.")
+
+
 @pytest.mark.parametrize(
     "tool", ["search_transactions", "get_top_descriptions"]
 )
@@ -569,6 +665,31 @@ def test_each_call_logs_exactly_one_line_from_the_runtime(caplog):
         ["tool=list_categories", "status=ok"],
         ["tool=get_period_summary", "status=ok"],
     ]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    PATTERN_CALLS,
+    ids=["recurring", "anomalies"],
+)
+def test_pattern_tools_keep_category_names_out_of_the_logs(
+    caplog, tool, arguments
+):
+    caplog.set_level(logging.DEBUG)
+
+    text = call_failing_tool(
+        production_server(), tool, {**arguments, "categories": ["ZZCATARG"]}
+    )
+
+    # The name did reach the call: the answer to the client repeats it.
+    assert "ZZCATARG" in text
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        message.startswith(f"tool={tool} status=error code=UNKNOWN_CATEGORY")
+        for message in messages
+    )
+    assert "ZZCATARG" not in caplog.text
+    assert not any("ZZCATARG" in message for message in messages)
 
 
 def test_every_tool_returns_brl_and_the_clock_today_in_meta():

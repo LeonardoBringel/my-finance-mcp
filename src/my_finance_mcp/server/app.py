@@ -14,11 +14,13 @@ from starlette.applications import Starlette
 
 from my_finance_mcp.config import Settings
 from my_finance_mcp.server.runtime import ToolRuntime
+from my_finance_mcp.server.tools.anomalies import AnomalyTools
 from my_finance_mcp.server.tools.calendar import CalendarTools
 from my_finance_mcp.server.tools.categories import CategoryTools
 from my_finance_mcp.server.tools.compare import CompareTools
 from my_finance_mcp.server.tools.descriptions import DescriptionTools
 from my_finance_mcp.server.tools.installments import InstallmentTools
+from my_finance_mcp.server.tools.recurring import RecurringTools
 from my_finance_mcp.server.tools.spending import SpendingTools
 from my_finance_mcp.server.tools.summary import SummaryTools
 from my_finance_mcp.server.tools.transactions import TransactionTools
@@ -47,6 +49,8 @@ TOOL_MODULES: tuple[ToolModule, ...] = (
     TransactionTools(),
     DescriptionTools(),
     InstallmentTools(),
+    RecurringTools(),
+    AnomalyTools(),
 )
 
 
