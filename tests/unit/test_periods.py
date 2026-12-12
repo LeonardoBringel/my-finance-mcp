@@ -6,7 +6,9 @@ import pytest
 
 from my_finance_mcp.domain.errors import ToolInputError
 from my_finance_mcp.domain.periods import (
+    add_months,
     days_considered,
+    history_months,
     month_bounds,
     month_window,
     period_warnings,
@@ -169,3 +171,51 @@ def test_month_window_of_36_months_ending_in_october_starts_in_november():
 def test_periods_overlap_when_they_share_at_least_one_day(a, b, expected):
     assert periods_overlap(*a, *b) is expected
     assert periods_overlap(*b, *a) is expected
+
+
+@pytest.mark.parametrize(
+    ("month", "delta", "expected"),
+    [
+        # Going back from January lands in December of the previous year.
+        ((2026, 1), -1, (2025, 12)),
+        # Going forward from December lands in January of the next year.
+        ((2025, 12), 1, (2026, 1)),
+        ((2026, 10), -6, (2026, 4)),
+        ((2026, 10), 0, (2026, 10)),
+    ],
+)
+def test_add_months_shifts_the_month_across_year_boundaries(
+    month, delta, expected
+):
+    assert add_months(month, delta) == expected
+
+
+@pytest.mark.parametrize(
+    ("first", "reference", "expected"),
+    [
+        # July counts in full even though the first transaction is on the 28th.
+        (date(2026, 7, 28), (2026, 10), 3),
+        (date(2026, 8, 1), (2026, 10), 2),
+        # November and December of the previous year.
+        (date(2025, 11, 30), (2026, 1), 2),
+    ],
+)
+def test_history_months_counts_calendar_months_before_the_reference(
+    first, reference, expected
+):
+    assert history_months(first, reference) == expected
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        None,
+        # First transaction inside the reference month.
+        date(2026, 10, 1),
+        # First transaction after the reference month, also in a later year.
+        date(2026, 11, 15),
+        date(2027, 2, 1),
+    ],
+)
+def test_history_months_is_zero_without_months_before_the_reference(first):
+    assert history_months(first, (2026, 10)) == 0

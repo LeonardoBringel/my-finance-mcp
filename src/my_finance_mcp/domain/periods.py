@@ -74,6 +74,25 @@ def month_window(
     ]
 
 
+def add_months(month: tuple[int, int], delta: int) -> tuple[int, int]:
+    """The (year, month) that is delta months away, negative going back."""
+    index = month[0] * 12 + month[1] - 1 + delta
+    return index // 12, index % 12 + 1
+
+
+def history_months(first: date | None, reference: tuple[int, int]) -> int:
+    """Calendar months from the first transaction to the month before reference.
+
+    The month of the first transaction counts in full, even if it started late
+    in the month. No transaction, or a first one in the reference month or
+    later, means no history.
+    """
+    if first is None:
+        return 0
+    months = (reference[0] - first.year) * 12 + reference[1] - first.month
+    return max(months, 0)
+
+
 def periods_overlap(
     a_start: date, a_end: date, b_start: date, b_end: date
 ) -> bool:
