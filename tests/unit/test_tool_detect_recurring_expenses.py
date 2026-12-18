@@ -358,6 +358,29 @@ def test_min_months_above_lookback_months_is_refused_before_reading():
     )
 
 
+def test_min_months_one_above_lookback_months_is_refused_before_reading():
+    harness = Harness(FakeUserData(RENT_POWER_GYM_AND_NETFLIX))
+
+    assert_refused_before_reading(
+        harness, {"min_months": 7, "lookback_months": 6}, "INVALID_ARGUMENT:"
+    )
+
+
+def test_min_months_equal_to_lookback_months_keeps_what_every_month_has():
+    content = Harness(FakeUserData(RENT_POWER_GYM_AND_NETFLIX)).call_ok(
+        {"min_months": 6, "lookback_months": 6}
+    )
+
+    data = content["data"]
+    # Netflix shows up in five window months and Academia in three.
+    assert [item["description"] for item in data["items"]] == [
+        "Aluguel",
+        "Enel",
+    ]
+    assert data["item_count"] == 2
+    assert data["monthly_recurring_estimate"] == 3012.3
+
+
 def test_unknown_category_is_refused_before_reading():
     harness = Harness(FakeUserData(RENT_POWER_GYM_AND_NETFLIX))
 
