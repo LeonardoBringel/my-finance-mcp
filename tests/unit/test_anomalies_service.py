@@ -352,6 +352,19 @@ def test_purchase_and_refund_in_the_month_is_neither_skipped_nor_flagged():
     assert report.anomalies == ()
 
 
+def test_skipped_names_follow_the_normalized_name_then_the_name():
+    rows = [
+        tx(12, SEPTEMBER, "10.00", id=1),
+        tx(10, SEPTEMBER, "10.00", id=2),
+        tx(11, SEPTEMBER, "10.00", id=3),
+    ]
+
+    report = run(rows, first_date=date(2026, 7, 1))
+
+    # By code point alone "Banana" would come first and "Água" last.
+    assert report.skipped == ("agua", "Água", "Banana")
+
+
 @pytest.mark.parametrize(
     ("total", "skipped", "kinds"),
     [
