@@ -138,7 +138,9 @@ def detect_anomalies(
     threshold = THRESHOLDS[sensitivity]
     current = (today.year, today.month)
     anomalies: list[Anomaly] = []
-    skipped: set[str] = set()
+    # A dict keeps the names once each in a fixed order, unlike a set whose
+    # order changes between runs, so the final sort never depends on chance.
+    skipped: dict[str, None] = {}
     user_history_short = False
     for month in targets:
         spent = [
@@ -148,7 +150,7 @@ def detect_anomalies(
         ]
         if history_months(first_date, month) < MIN_HISTORY_MONTHS:
             user_history_short = True
-            skipped.update(names[key] for key in spent)
+            skipped.update((names[key], None) for key in spent)
             continue
         base_months = month_window(BASELINE_MONTHS, *add_months(month, -1))
         for key in spent:
@@ -164,7 +166,7 @@ def detect_anomalies(
                 kind: AnomalyKind = "gasto_novo"
                 excess, score = total, None
             elif category_history < MIN_HISTORY_MONTHS:
-                skipped.add(names[key])
+                skipped[names[key]] = None
                 continue
             elif median == 0:
                 continue
