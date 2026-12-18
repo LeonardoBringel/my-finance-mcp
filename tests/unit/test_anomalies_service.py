@@ -331,6 +331,27 @@ def test_no_first_transaction_skips_the_month():
     assert report.user_history_short is True
 
 
+def test_category_whose_month_sums_to_zero_is_not_skipped_on_short_history():
+    # A legacy row with an unreadable value is read as zero.
+    rows = [tx(5, SEPTEMBER, "0.00"), tx(2, SEPTEMBER, "450.00")]
+
+    report = run(rows, first_date=date(2026, 7, 1))
+
+    assert report.skipped == ("Viagem",)
+    assert report.user_history_short is True
+
+
+def test_purchase_and_refund_in_the_month_is_neither_skipped_nor_flagged():
+    # The category starts in the target month, so a positive total would
+    # send it to skipped for lack of category history.
+    rows = [tx(4, SEPTEMBER, "40.00", id=1), tx(4, SEPTEMBER, "-40.00", id=2)]
+
+    report = run(rows)
+
+    assert report.skipped == ()
+    assert report.anomalies == ()
+
+
 @pytest.mark.parametrize(
     ("total", "skipped", "kinds"),
     [
