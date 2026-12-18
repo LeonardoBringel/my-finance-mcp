@@ -488,6 +488,31 @@ def test_no_expense_in_the_target_month_is_an_empty_success_with_no_data():
     assert content["meta"]["warnings"] == ["NO_DATA"]
 
 
+def test_category_filter_analyzes_only_the_named_categories():
+    harness = Harness(FakeUserData((*SEPTEMBER_EXAMPLE, *RESTAURANT)))
+
+    content = harness.call_ok(
+        {**SEPTEMBER, "sensitivity": "alta", "categories": ["restaurante"]}
+    )
+
+    data = content["data"]
+    # Lazer and Viagem would be flagged and Pet skipped without the filter.
+    assert [a["category"] for a in data["anomalies"]] == ["Restaurante"]
+    assert data["anomalies"][0]["total"] == 265.0
+    assert data["skipped"] == {"insufficient_history": []}
+    assert content["meta"]["warnings"] == []
+
+
+def test_income_category_filter_is_accepted_and_finds_no_expense():
+    harness = Harness(FakeUserData((*SEPTEMBER_EXAMPLE, *RESTAURANT)))
+
+    content = harness.call_ok({**SEPTEMBER, "categories": ["Salário"]})
+
+    assert content["data"]["anomalies"] == []
+    assert content["data"]["skipped"] == {"insufficient_history": []}
+    assert content["meta"]["warnings"] == ["NO_DATA"]
+
+
 def test_unreadable_rows_are_reported():
     content = Harness(FakeUserData(SEPTEMBER_EXAMPLE, skipped=2)).call_ok(
         SEPTEMBER
