@@ -231,6 +231,20 @@ def test_a_description_needs_min_months_distinct_months():
     assert report.items[0].months_seen == 4
 
 
+def test_repeated_occurrences_in_a_month_do_not_count_as_more_months():
+    # Three occurrences, but only in May and June.
+    rows = [
+        tx("Uber", "20.00", date(2026, 5, 3)),
+        tx("Uber", "25.00", date(2026, 5, 20)),
+        tx("Uber", "30.00", date(2026, 6, 8)),
+    ]
+
+    assert detect_recurring(rows, WINDOW, TODAY, 3, None).items == ()
+    item = only_item(detect_recurring(rows, WINDOW, TODAY, 2, None))
+    assert item.months_seen == 2
+    assert (item.min, item.max) == (Decimal("30.00"), Decimal("45.00"))
+
+
 @pytest.mark.parametrize(
     ("values", "fixed"),
     [
