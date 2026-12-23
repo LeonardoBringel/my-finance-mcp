@@ -4,6 +4,7 @@ import base64
 import importlib.metadata
 import json
 import logging
+import re
 import warnings
 from datetime import date
 from functools import partial
@@ -184,6 +185,19 @@ def test_server_publishes_instructions_file_name_and_version():
     assert instructions == INSTRUCTIONS_FILE.read_text(encoding="utf-8")
     assert server_info.name == "my-finance-mcp"
     assert server_info.version == importlib.metadata.version("my-finance-mcp")
+
+
+def test_instructions_name_every_tool_but_list_categories():
+    # The other tools accept category names as typed, so the text does not
+    # send the model to list_categories first.
+    text = INSTRUCTIONS_FILE.read_text(encoding="utf-8")
+    catalog = {
+        tool.name for tool in list_tools(build_mcp_server(make_runtime()))
+    }
+
+    named = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", text)) - {"daily_avg"}
+
+    assert named == catalog - {"list_categories"}
 
 
 def test_registered_tool_is_read_only_and_closed_world():
