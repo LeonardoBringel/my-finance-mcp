@@ -35,6 +35,11 @@ def test_untrusted_text_rule_comes_before_the_domain_rules():
     assert rule < text.index("Domínio:")
 
 
+def unwrapped_text() -> str:
+    """The text on one line, so a phrase wrapped over two lines matches."""
+    return " ".join(load_text().split())
+
+
 @pytest.mark.parametrize(
     "phrase",
     [
@@ -43,8 +48,22 @@ def test_untrusted_text_rule_comes_before_the_domain_rules():
     ],
 )
 def test_open_month_rule_compares_equal_day_ranges(phrase):
-    # Line breaks only wrap the text, so a phrase may span two lines.
-    assert phrase in " ".join(load_text().split())
+    assert phrase in unwrapped_text()
+
+
+def test_investment_rule_keeps_it_out_of_expenses_and_balance():
+    assert (
+        "Investimento NÃO entra em saídas nem no saldo. "
+        "Saldo = entradas − saídas."
+    ) in unwrapped_text()
+
+
+def test_unasked_highlight_rule_is_one_point_past_the_thresholds():
+    assert (
+        "Se os dados já consultados mostrarem saldo negativo ou categoria "
+        "que variou ao menos 20% e R$ 100, destaque um ponto, mesmo sem o "
+        "usuário pedir."
+    ) in unwrapped_text()
 
 
 def test_daily_average_named_in_the_text_is_an_output_field():
