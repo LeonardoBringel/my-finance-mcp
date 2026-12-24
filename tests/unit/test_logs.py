@@ -2,15 +2,18 @@
 
 import json
 import logging
+import logging.config
 import re
 import sys
 from datetime import datetime
 
 import pytest
+import uvicorn.config
 
 from my_finance_mcp.observability.logs import (
     EXTRA_FIELDS,
     JsonFormatter,
+    configure_logging,
     describe_exception,
 )
 from my_finance_mcp.observability.request_id import request_id_var
@@ -264,3 +267,102 @@ def test_exc_info_without_an_active_exception_is_ignored():
     record = make_record("failed", exc_info=sys.exc_info())
 
     assert "exception" not in formatted(record)
+
+
+CONFIGURED_LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access")
+
+
+@pytest.fixture
+def restore_loggers():
+    loggers = [logging.getLogger(name) for name in CONFIGURED_LOGGERS]
+    saved = [(log.level, list(log.handlers), log.propagate) for log in loggers]
+    yield
+    for log, (level, handlers, propagate) in zip(loggers, saved):
+        log.setLevel(level)
+        log.handlers[:] = handlers
+        log.propagate = propagate
+
+
+@pytest.fixture
+def emitted(restore_loggers, capsys):
+    """Reads what reached stderr since the last read, one object per line."""
+
+    def read() -> list[dict]:
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        return [json.loads(line) for line in captured.err.splitlines()]
+
+    return read
+
+
+def test_configuring_twice_keeps_one_handler_and_the_foreign_ones(emitted):
+    root = logging.getLogger()
+    foreign = logging.NullHandler()
+    root.addHandler(foreign)
+    before = list(root.handlers)
+
+    configure_logging("INFO")
+    configure_logging("INFO")
+
+    ours = [handler for handler in root.handlers if handler not in before]
+    assert len(ours) == 1
+    assert [handler for handler in root.handlers if handler in before] == before
+    logging.getLogger("my_finance_mcp.x").info("once")
+    assert [line["message"] for line in emitted()] == ["once"]
+
+
+def test_uvicorn_records_are_written_once_as_json(emitted):
+    logging.config.dictConfig(uvicorn.config.LOGGING_CONFIG)
+
+    configure_logging("INFO")
+    logging.getLogger("uvicorn.error").info(
+        "Started on %s", "port", extra={"color_message": "\x1b[1mStarted"}
+    )
+
+    [line] = emitted()
+    assert set(line) == {"timestamp", "level", "logger", "message"}
+    assert (line["logger"], line["level"], line["message"]) == (
+        "uvicorn.error",
+        "INFO",
+        "Started on port",
+    )
+
+
+def test_uvicorn_access_log_has_no_handler_to_reach(emitted):
+    logging.config.dictConfig(uvicorn.config.LOGGING_CONFIG)
+    assert logging.getLogger("uvicorn.access").hasHandlers()
+
+    configure_logging("DEBUG")
+
+    # uvicorn turns its access log off when this is false.
+    assert not logging.getLogger("uvicorn.access").hasHandlers()
+
+
+def test_debug_applies_only_to_the_project_loggers(emitted):
+    configure_logging("DEBUG")
+
+    for name in ("my_finance_mcp", "my_finance_mcp.x"):
+        logging.getLogger(name).debug("project debug")
+    for name in ("mcp.x", "my_finance_mcp_other", "root"):
+        logging.getLogger(name).debug("library debug")
+    logging.getLogger("mcp.x").info("library info")
+
+    assert [(line["logger"], line["message"]) for line in emitted()] == [
+        ("my_finance_mcp", "project debug"),
+        ("my_finance_mcp.x", "project debug"),
+        ("mcp.x", "library info"),
+    ]
+
+
+def test_records_below_the_configured_level_are_not_written(emitted):
+    logging.config.dictConfig(uvicorn.config.LOGGING_CONFIG)
+
+    configure_logging("ERROR")
+    for name in ("my_finance_mcp.x", "uvicorn.error"):
+        logging.getLogger(name).info("quiet")
+        logging.getLogger(name).error("loud")
+
+    assert [(line["logger"], line["message"]) for line in emitted()] == [
+        ("my_finance_mcp.x", "loud"),
+        ("uvicorn.error", "loud"),
+    ]

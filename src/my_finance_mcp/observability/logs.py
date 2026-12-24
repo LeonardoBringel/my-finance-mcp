@@ -87,3 +87,40 @@ class JsonFormatter(logging.Formatter):
                 if value is not None
             }
         )
+
+
+def _is_allowed(record: logging.LogRecord) -> bool:
+    # Below INFO a library may log message bodies, which carry user data, so
+    # LOG_LEVEL=DEBUG only opens up the project's own loggers.
+    return record.levelno >= logging.INFO or (
+        f"{record.name}.".startswith("my_finance_mcp.")
+    )
+
+
+def configure_logging(level: str) -> None:
+    """Send every record to stderr as JSON, through the root logger.
+
+    Safe to call again: the previous handler is replaced, so the stream is
+    always the current stderr. Handlers installed by others are kept.
+    """
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        if isinstance(handler.formatter, JsonFormatter):
+            root.removeHandler(handler)
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter())
+    handler.addFilter(_is_allowed)
+    root.addHandler(handler)
+    root.setLevel(level)
+
+    # uvicorn configures its own text handlers and level before the app is
+    # created. Its records go through the root handler instead.
+    for name in ("uvicorn", "uvicorn.error"):
+        logger = logging.getLogger(name)
+        logger.handlers.clear()
+        logger.propagate = True
+        logger.setLevel(logging.NOTSET)
+    # With no handler to reach, uvicorn does not write its access log.
+    access = logging.getLogger("uvicorn.access")
+    access.handlers.clear()
+    access.propagate = False
