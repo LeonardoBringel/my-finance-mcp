@@ -298,15 +298,13 @@ def emitted(restore_loggers, capsys):
 def test_configuring_twice_keeps_one_handler_and_the_foreign_ones(emitted):
     root = logging.getLogger()
     foreign = logging.NullHandler()
-    root.addHandler(foreign)
-    before = list(root.handlers)
+    root.handlers[:] = [foreign]
 
     configure_logging("INFO")
     configure_logging("INFO")
 
-    ours = [handler for handler in root.handlers if handler not in before]
-    assert len(ours) == 1
-    assert [handler for handler in root.handlers if handler in before] == before
+    assert len(root.handlers) == 2
+    assert root.handlers[0] is foreign
     logging.getLogger("my_finance_mcp.x").info("once")
     assert [line["message"] for line in emitted()] == ["once"]
 

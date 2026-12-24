@@ -1,6 +1,5 @@
 """App factory, started by uvicorn with --factory."""
 
-import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
@@ -25,6 +24,7 @@ from my_finance_mcp.data.repositories.users_repository import (
 )
 from my_finance_mcp.data.user_data import DbUserData
 from my_finance_mcp.domain.clock import SystemClock
+from my_finance_mcp.observability.logs import configure_logging
 from my_finance_mcp.server.app import build_mcp_server, create_mcp_app
 from my_finance_mcp.server.mount import McpMount
 from my_finance_mcp.server.rate_limit import SlidingWindowLimiter
@@ -46,14 +46,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    # Installed before loading settings so configuration errors are printed
-    # with their level. It is a no-op when the root logger already has
-    # handlers, which is why the level is set on its own below.
-    logging.basicConfig()
+    # Once before loading settings, so configuration errors are JSON too, and
+    # again when the configured level is known.
+    configure_logging("INFO")
     if settings is None:
         # Exits with code 1 on invalid configuration, before uvicorn binds.
         settings = load_settings_or_exit()
-    logging.getLogger().setLevel(settings.LOG_LEVEL)
+    configure_logging(settings.LOG_LEVEL)
 
     # Creating the engine does not connect; the database is first touched by
     # /ready.

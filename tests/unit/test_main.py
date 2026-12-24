@@ -2,6 +2,7 @@
 
 import base64
 import gc
+import json
 import logging
 import weakref
 from datetime import date
@@ -180,6 +181,61 @@ def test_logging_uses_the_configured_level(level, expected):
     create_app(_settings(LOG_LEVEL=level))
 
     assert logging.getLogger().level == expected
+
+
+@pytest.fixture
+def stderr_lines(capsys):
+    """Log lines on stderr, with no handler but the ones the app installs.
+
+    Without the handlers of pytest on the root logger, whoever configures
+    logging first wins, as in the real process.
+    """
+    logging.getLogger().handlers.clear()
+
+    def read() -> list[dict]:
+        return [
+            json.loads(line) for line in capsys.readouterr().err.splitlines()
+        ]
+
+    return read
+
+
+def test_invalid_settings_are_logged_as_json_before_exiting(
+    monkeypatch, stderr_lines
+):
+    values = {
+        **{name: str(value) for name, value in SETTINGS_VALUES.items()},
+        "DB_PORT": "ZZPORT",
+        "RATE_LIMIT_PER_MINUTE": "98765",
+        "MCP_TOKEN_SECRET": "ZZSHORT",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(SystemExit) as exc_info:
+        create_app()
+
+    assert exc_info.value.code == 1
+    lines = stderr_lines()
+    assert {line["level"] for line in lines} == {"CRITICAL"}
+    assert {line["logger"] for line in lines} == {CONFIG_LOGGER}
+    assert sorted(line["message"] for line in lines) == [
+        "DB_PORT: deve ser um número inteiro",
+        "MCP_TOKEN_SECRET: deve ter pelo menos 32 bytes",
+        "RATE_LIMIT_PER_MINUTE: deve estar no intervalo 1-600",
+    ]
+
+
+def test_sdk_records_are_written_once_as_json(stderr_lines):
+    create_app(_settings())
+    logging.getLogger("mcp.server.sample").info("from the sdk")
+
+    [line] = stderr_lines()
+    assert (line["logger"], line["level"], line["message"]) == (
+        "mcp.server.sample",
+        "INFO",
+        "from the sdk",
+    )
 
 
 class Probe(BaseModel):
