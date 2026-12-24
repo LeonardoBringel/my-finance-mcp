@@ -13,6 +13,7 @@ from mcp_types import ToolAnnotations
 from starlette.applications import Starlette
 
 from my_finance_mcp.config import Settings
+from my_finance_mcp.server.client_info import log_client_info
 from my_finance_mcp.server.runtime import ToolRuntime
 from my_finance_mcp.server.tools.anomalies import AnomalyTools
 from my_finance_mcp.server.tools.calendar import CalendarTools
@@ -74,6 +75,7 @@ def build_mcp_server(
         instructions=load_instructions(),
         token_verifier=token_verifier,
         auth=auth,
+        middleware=[log_client_info],
     )
     finance_tool = mcp.tool(annotations=READ_ONLY, structured_output=True)
     for module in tool_modules:
