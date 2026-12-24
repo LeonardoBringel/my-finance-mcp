@@ -130,7 +130,7 @@ class ToolRuntime:
                 ],
                 structured_content=structured,
             )
-            status, code = "ok", "-"
+            status, code = "ok", None
             return result
         except ToolInputError as exc:
             code = exc.code
@@ -139,13 +139,14 @@ class ToolRuntime:
                 is_error=True,
             )
         finally:
-            duration_ms = int((time.perf_counter() - started) * 1000)
             logger.info(
-                "tool=%s status=%s code=%s duration_ms=%d user_id=%s jti=%s",
-                name,
-                status,
-                code,
-                duration_ms,
-                user.user_id if user else "-",
-                user.jti if user else "-",
+                "tool call",
+                extra={
+                    "tool": name,
+                    "status": status,
+                    "code": code,
+                    "duration_ms": int((time.perf_counter() - started) * 1000),
+                    "user_id": user.user_id if user else None,
+                    "jti": user.jti if user else None,
+                },
             )

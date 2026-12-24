@@ -19,6 +19,7 @@ from my_finance_mcp.data.rows import (
     LoadedRows,
     TransactionRow,
 )
+from my_finance_mcp.observability.logs import JsonFormatter
 from my_finance_mcp.server.app import TOOL_MODULES, build_mcp_server
 from my_finance_mcp.server.runtime import ToolRuntime
 from my_finance_mcp.server.runtime import logger as runtime_logger
@@ -660,10 +661,10 @@ def test_each_call_logs_exactly_one_line_from_the_runtime(caplog):
         if record.name.split(".")[0] not in {"mcp", "asyncio"}
     ]
     assert [record.name for record in ours] == [runtime_logger.name] * 3
-    assert [record.getMessage().split()[:2] for record in ours] == [
-        ["tool=get_date_context", "status=ok"],
-        ["tool=list_categories", "status=ok"],
-        ["tool=get_period_summary", "status=ok"],
+    assert [(r.getMessage(), r.tool, r.status) for r in ours] == [
+        ("tool call", "get_date_context", "ok"),
+        ("tool call", "list_categories", "ok"),
+        ("tool call", "get_period_summary", "ok"),
     ]
 
 
@@ -683,13 +684,16 @@ def test_pattern_tools_keep_category_names_out_of_the_logs(
 
     # The name did reach the call: the answer to the client repeats it.
     assert "ZZCATARG" in text
-    messages = [record.getMessage() for record in caplog.records]
-    assert any(
-        message.startswith(f"tool={tool} status=error code=UNKNOWN_CATEGORY")
-        for message in messages
+    [call] = [r for r in caplog.records if r.name == runtime_logger.name]
+    assert (call.tool, call.status, call.code) == (
+        tool,
+        "error",
+        "UNKNOWN_CATEGORY",
     )
+    messages = [record.getMessage() for record in caplog.records]
+    written = [JsonFormatter().format(record) for record in caplog.records]
     assert "ZZCATARG" not in caplog.text
-    assert not any("ZZCATARG" in message for message in messages)
+    assert not any("ZZCATARG" in text for text in messages + written)
 
 
 def test_every_tool_returns_brl_and_the_clock_today_in_meta():

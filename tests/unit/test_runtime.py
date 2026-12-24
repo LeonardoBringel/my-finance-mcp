@@ -3,7 +3,6 @@
 import gc
 import json
 import logging
-import re
 import time
 import weakref
 from datetime import date
@@ -18,6 +17,7 @@ from my_finance_mcp.data.db import (
     DatabaseUnavailableError,
     SchemaUnreadableError,
 )
+from my_finance_mcp.observability.logs import JsonFormatter
 from my_finance_mcp.server.rate_limit import SlidingWindowLimiter
 from my_finance_mcp.server.runtime import (
     CallCache,
@@ -101,12 +101,16 @@ def run_ok(runtime, handler=ok_handler, args=None):
     return runtime.run("sample_tool", args, handler, SampleResult)
 
 
-def summary_lines(caplog) -> list[str]:
-    return [
-        record.getMessage()
+def summary_lines(caplog) -> list[dict]:
+    """The call lines as written to the log, without the time of the write."""
+    lines = [
+        json.loads(JsonFormatter().format(record))
         for record in caplog.records
         if record.name == RUNTIME_LOGGER and record.levelno == logging.INFO
     ]
+    for line in lines:
+        del line["timestamp"]
+    return lines
 
 
 def test_identity_resolves_before_handler_and_handler_gets_context():
@@ -282,7 +286,7 @@ def test_unknown_warning_is_an_unexpected_error(caplog):
         run_ok(make_runtime(), handler)
 
     [line] = summary_lines(caplog)
-    assert "status=error code=INTERNAL " in line
+    assert (line["status"], line["code"]) == ("error", "INTERNAL")
 
 
 def test_tool_input_error_becomes_coded_error_text():
@@ -332,10 +336,7 @@ def test_unexpected_exception_is_reraised_unchanged():
     assert exc_info.value is error
 
 
-SUMMARY = re.compile(
-    r"tool=sample_tool status=(?P<status>\S+) code=(?P<code>\S+) "
-    r"duration_ms=(?P<ms>\d+) user_id=(?P<user_id>\S+) jti=(?P<jti>\S+)"
-)
+CALLER = {"user_id": 42, "jti": "j-1"}
 
 
 def raise_input_error(ctx, args):
@@ -349,14 +350,22 @@ def raise_unexpected(ctx, args):
 @pytest.mark.parametrize(
     ("handler", "identity", "expected"),
     [
-        (ok_handler, fixed_identity, ("ok", "-", "42", "j-1")),
+        (ok_handler, fixed_identity, {"status": "ok", **CALLER}),
         (
             raise_input_error,
             fixed_identity,
-            ("error", "UNKNOWN_CATEGORY", "42", "j-1"),
+            {"status": "error", "code": "UNKNOWN_CATEGORY", **CALLER},
         ),
-        (raise_unexpected, fixed_identity, ("error", "INTERNAL", "42", "j-1")),
-        (ok_handler, failing_identity, ("error", "INTERNAL", "-", "-")),
+        (
+            raise_unexpected,
+            fixed_identity,
+            {"status": "error", "code": "INTERNAL", **CALLER},
+        ),
+        (
+            ok_handler,
+            failing_identity,
+            {"status": "error", "code": "INTERNAL"},
+        ),
     ],
 )
 def test_one_info_summary_line_per_call(caplog, handler, identity, expected):
@@ -368,9 +377,14 @@ def test_one_info_summary_line_per_call(caplog, handler, identity, expected):
         pass
 
     [line] = summary_lines(caplog)
-    match = SUMMARY.fullmatch(line)
-    assert match is not None, line
-    assert match.group("status", "code", "user_id", "jti") == expected
+    assert type(line.pop("duration_ms")) is int
+    assert line == {
+        "level": "INFO",
+        "logger": RUNTIME_LOGGER,
+        "message": "tool call",
+        "tool": "sample_tool",
+        **expected,
+    }
 
 
 def test_summary_duration_is_in_whole_milliseconds(caplog):
@@ -383,8 +397,7 @@ def test_summary_duration_is_in_whole_milliseconds(caplog):
     run_ok(make_runtime(), handler)
 
     [line] = summary_lines(caplog)
-    ms = int(SUMMARY.fullmatch(line).group("ms"))
-    assert 30 <= ms < 10_000
+    assert 30 <= line["duration_ms"] < 10_000
 
 
 MARKERS = ["ZZDESC123", "987654.32", "ZZHINT456", "ZZMSG321"]
@@ -395,6 +408,7 @@ def leaked_markers(caplog) -> list[str]:
     for record in caplog.records:
         texts.append(record.getMessage())
         texts.append(repr(record.args))
+        texts.append(JsonFormatter().format(record))
     return [marker for marker in MARKERS if any(marker in t for t in texts)]
 
 
@@ -557,9 +571,7 @@ def test_refused_schema_is_logged_with_its_code(caplog):
     run_ok(make_runtime(schema_check=schema_gate(returning(["0010"]))))
 
     [line] = summary_lines(caplog)
-    match = SUMMARY.fullmatch(line)
-    assert match is not None, line
-    assert match.group("status", "code") == ("error", "UNSUPPORTED_SCHEMA")
+    assert (line["status"], line["code"]) == ("error", "UNSUPPORTED_SCHEMA")
 
 
 def recording(events, name, result=None):
@@ -617,12 +629,10 @@ def test_call_over_the_limit_is_refused_before_any_read(caplog):
     assert block.text == "RATE_LIMITED: Limite atingido. Espere."
     assert events == []
     [line] = summary_lines(caplog)
-    match = SUMMARY.fullmatch(line)
-    assert match is not None, line
-    assert match.group("status", "code", "user_id") == (
+    assert (line["status"], line["code"], line["user_id"]) == (
         "error",
         "RATE_LIMITED",
-        "42",
+        42,
     )
 
 

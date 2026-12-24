@@ -12,6 +12,7 @@ from mcp import Client
 from my_finance_mcp.auth.identity import AuthenticatedUser
 from my_finance_mcp.data.rows import CategoryRow, LoadedRows, TransactionRow
 from my_finance_mcp.domain.category_types import flow_of
+from my_finance_mcp.observability.logs import JsonFormatter
 from my_finance_mcp.server.app import build_mcp_server
 from my_finance_mcp.server.runtime import ToolRuntime
 from my_finance_mcp.server.tools.transactions import TransactionTools
@@ -500,11 +501,13 @@ def test_search_text_and_category_names_never_reach_the_logs(
         {**SEPTEMBER, "text": "ZZTEXT123", "categories": categories}
     )
 
+    tools = [getattr(record, "tool", None) for record in caplog.records]
+    assert TOOL_NAME in tools
     messages = [record.getMessage() for record in caplog.records]
-    assert any(f"tool={TOOL_NAME}" in message for message in messages)
+    written = [JsonFormatter().format(record) for record in caplog.records]
     for marker in ("ZZTEXT123", "ZZCATARG", "zzcatarg"):
         assert marker not in caplog.text
-        assert not any(marker in message for message in messages)
+        assert not any(marker in text for text in messages + written)
 
 
 def test_input_schema_publishes_the_nine_arguments():

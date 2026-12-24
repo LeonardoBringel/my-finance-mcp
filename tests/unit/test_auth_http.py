@@ -408,6 +408,34 @@ def test_listing_tools_does_not_use_the_rate_limit(versions, readable_database):
     assert response.json()["result"]["isError"] is False
 
 
+def test_tool_and_request_lines_share_the_request_id(
+    versions, readable_database, log_lines
+):
+    token = _token()
+    client = TestClient(create_app(_settings()))
+
+    with client:
+        response = _post(
+            client,
+            _tool_call("get_date_context"),
+            **{"Authorization": f"Bearer {token}", "X-Request-ID": "call-1"},
+        )
+
+    assert response.json()["result"]["isError"] is False
+    tagged = {
+        line["message"]: line
+        for line in log_lines()
+        if line.get("request_id") == "call-1"
+    }
+    tool_line, request_line = tagged["tool call"], tagged["http request"]
+    assert (tool_line["tool"], tool_line["status"]) == (
+        "get_date_context",
+        "ok",
+    )
+    assert (tool_line["user_id"], tool_line["jti"]) == (USER_ID, _jti(token))
+    assert request_line["status_code"] == 200
+
+
 class Identity(BaseModel):
     user_id: int
     jti: str
