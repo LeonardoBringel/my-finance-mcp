@@ -2,7 +2,6 @@
 
 import base64
 import gc
-import json
 import logging
 import weakref
 from datetime import date
@@ -183,25 +182,8 @@ def test_logging_uses_the_configured_level(level, expected):
     assert logging.getLogger().level == expected
 
 
-@pytest.fixture
-def stderr_lines(capsys):
-    """Log lines on stderr, with no handler but the ones the app installs.
-
-    Without the handlers of pytest on the root logger, whoever configures
-    logging first wins, as in the real process.
-    """
-    logging.getLogger().handlers.clear()
-
-    def read() -> list[dict]:
-        return [
-            json.loads(line) for line in capsys.readouterr().err.splitlines()
-        ]
-
-    return read
-
-
 def test_invalid_settings_are_logged_as_json_before_exiting(
-    monkeypatch, stderr_lines
+    monkeypatch, log_lines
 ):
     values = {
         **{name: str(value) for name, value in SETTINGS_VALUES.items()},
@@ -216,7 +198,7 @@ def test_invalid_settings_are_logged_as_json_before_exiting(
         create_app()
 
     assert exc_info.value.code == 1
-    lines = stderr_lines()
+    lines = log_lines()
     assert {line["level"] for line in lines} == {"CRITICAL"}
     assert {line["logger"] for line in lines} == {CONFIG_LOGGER}
     assert sorted(line["message"] for line in lines) == [
@@ -226,11 +208,11 @@ def test_invalid_settings_are_logged_as_json_before_exiting(
     ]
 
 
-def test_sdk_records_are_written_once_as_json(stderr_lines):
+def test_sdk_records_are_written_once_as_json(log_lines):
     create_app(_settings())
     logging.getLogger("mcp.server.sample").info("from the sdk")
 
-    [line] = stderr_lines()
+    [line] = log_lines()
     assert (line["logger"], line["level"], line["message"]) == (
         "mcp.server.sample",
         "INFO",

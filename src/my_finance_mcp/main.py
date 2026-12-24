@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet
 from fastapi import FastAPI
 
 from my_finance_mcp.api.errors import register_error_handlers
+from my_finance_mcp.api.middleware import RequestContextMiddleware
 from my_finance_mcp.api.routes import health
 from my_finance_mcp.auth.verifier import (
     PersonalTokenVerifier,
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.mcp = mcp
     app.state.runtime = runtime
     app.state.revision_reader = revision_reader
+    app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)
     app.include_router(health.router)
     # After the health routes: the router takes the first full match, and the

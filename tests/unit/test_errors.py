@@ -1,6 +1,8 @@
 """Unified HTTP error envelope."""
 
+import json
 import logging
+import re
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -11,7 +13,9 @@ from my_finance_mcp.api.errors import (
     error_body,
     register_error_handlers,
 )
+from my_finance_mcp.observability.logs import JsonFormatter
 
+ERRORS_LOGGER = "my_finance_mcp.api.errors"
 MARKER = "marker-secret-text"
 
 
@@ -85,7 +89,7 @@ def test_api_error_keeps_its_status_code_and_message(client):
     _assert_error_body(response, 503, "CUSTOM_CODE", "Mensagem própria.")
 
 
-def test_unhandled_exception_returns_generic_500_and_logs_traceback(
+def test_unhandled_exception_returns_generic_500_and_logs_where_it_failed(
     client, caplog
 ):
     with caplog.at_level(logging.ERROR):
@@ -94,8 +98,15 @@ def test_unhandled_exception_returns_generic_500_and_logs_traceback(
     _assert_error_body(response, 500, "INTERNAL", "Erro interno.")
     assert MARKER not in response.text
     assert "RuntimeError" not in response.text
-    assert "Traceback" in caplog.text
-    assert f"RuntimeError: {MARKER}" in caplog.text
+    [record] = [r for r in caplog.records if r.name == ERRORS_LOGGER]
+    line = JsonFormatter().format(record)
+    payload = json.loads(line)
+    assert payload["level"] == "ERROR"
+    assert payload["message"] == "Unhandled error on GET /boom"
+    assert payload["exception"]["type"] == "builtins.RuntimeError"
+    last_frame = payload["exception"]["frames"][-1]
+    assert re.fullmatch(r"test_errors\.py:\d+ in boom", last_frame)
+    assert MARKER not in line
 
 
 def test_error_body_builds_the_envelope():

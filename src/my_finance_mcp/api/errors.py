@@ -7,6 +7,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from my_finance_mcp.api.middleware import REQUEST_ID_HEADER
+from my_finance_mcp.observability.request_id import request_id_var
+
 logger = logging.getLogger(__name__)
 
 
@@ -68,7 +71,11 @@ async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
         request.url.path,
         exc_info=exc,
     )
-    return _error_response(500, "INTERNAL", "Erro interno.")
+    # This response is sent from outside the request middleware, which adds
+    # the header to every other one.
+    request_id = request_id_var.get()
+    headers = {REQUEST_ID_HEADER: request_id} if request_id else None
+    return _error_response(500, "INTERNAL", "Erro interno.", headers=headers)
 
 
 def register_error_handlers(app: FastAPI) -> None:
