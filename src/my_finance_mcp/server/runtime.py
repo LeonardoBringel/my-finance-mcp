@@ -67,6 +67,10 @@ def require_supported_schema(reader: Callable[[], list[str]]) -> None:
         )
 
 
+def admit_every_call(user_id: int) -> None:
+    return None
+
+
 class ToolRuntime:
     # schema_check and user_data have no default so a runtime that was not
     # wired fails when it is built, not on the first call.
@@ -77,11 +81,13 @@ class ToolRuntime:
         schema_check: Callable[[], None],
         user_data: Callable[[int, CallCache], UserData],
         identity: Callable[[], AuthenticatedUser] = current_user,
+        rate_limit: Callable[[int], None] = admit_every_call,
     ) -> None:
         self._clock = clock
         self._schema_check = schema_check
         self._user_data = user_data
         self._identity = identity
+        self._rate_limit = rate_limit
 
     def run(
         self,
@@ -95,6 +101,9 @@ class ToolRuntime:
         status, code = "error", "INTERNAL"
         try:
             user = self._identity()
+            # Before the schema check, so refusing a call costs no database
+            # read.
+            self._rate_limit(user.user_id)
             self._schema_check()
             today = self._clock.today()
             cache = CallCache()

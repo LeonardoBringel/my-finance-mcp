@@ -18,6 +18,7 @@ from my_finance_mcp.data.db import (
     DatabaseUnavailableError,
     SchemaUnreadableError,
 )
+from my_finance_mcp.server.rate_limit import SlidingWindowLimiter
 from my_finance_mcp.server.runtime import (
     CallCache,
     CallContext,
@@ -81,12 +82,14 @@ def make_runtime(
     identity=fixed_identity,
     schema_check=supported_schema,
     user_data=StubUserData,
+    **optional,
 ) -> ToolRuntime:
     return ToolRuntime(
         clock or CountingClock(),
         schema_check=schema_check,
         user_data=user_data,
         identity=identity,
+        **optional,
     )
 
 
@@ -557,6 +560,102 @@ def test_refused_schema_is_logged_with_its_code(caplog):
     match = SUMMARY.fullmatch(line)
     assert match is not None, line
     assert match.group("status", "code") == ("error", "UNSUPPORTED_SCHEMA")
+
+
+def recording(events, name, result=None):
+    def step(*args):
+        events.append(name)
+        return result
+
+    return step
+
+
+def test_rate_limit_gets_the_caller_between_identity_and_schema_check():
+    events = []
+    limited = []
+
+    def rate_limit(user_id):
+        events.append("rate_limit")
+        limited.append(user_id)
+
+    output = ToolOutput(data=SampleData(amount=1))
+    runtime = make_runtime(
+        identity=recording(events, "identity", USER),
+        rate_limit=rate_limit,
+        schema_check=recording(events, "schema_check"),
+        user_data=recording(events, "user_data"),
+    )
+    run_ok(runtime, recording(events, "handler", output))
+
+    assert events == [
+        "identity",
+        "rate_limit",
+        "schema_check",
+        "user_data",
+        "handler",
+    ]
+    assert limited == [42]
+
+
+def test_call_over_the_limit_is_refused_before_any_read(caplog):
+    caplog.set_level(logging.INFO)
+    events = []
+
+    def rate_limit(user_id):
+        raise ToolInputError("RATE_LIMITED", "Limite atingido.", "Espere.")
+
+    runtime = make_runtime(
+        rate_limit=rate_limit,
+        schema_check=recording(events, "schema_check"),
+        user_data=recording(events, "user_data"),
+    )
+    result = run_ok(runtime, recording(events, "handler"))
+
+    assert result.is_error is True
+    assert result.structured_content is None
+    [block] = result.content
+    assert block.text == "RATE_LIMITED: Limite atingido. Espere."
+    assert events == []
+    [line] = summary_lines(caplog)
+    match = SUMMARY.fullmatch(line)
+    assert match is not None, line
+    assert match.group("status", "code", "user_id") == (
+        "error",
+        "RATE_LIMITED",
+        "42",
+    )
+
+
+def test_failing_identity_is_not_counted_against_the_limit():
+    limited = []
+    runtime = make_runtime(identity=failing_identity, rate_limit=limited.append)
+
+    with pytest.raises(MissingIdentityError):
+        run_ok(runtime)
+
+    assert limited == []
+
+
+@pytest.mark.parametrize("handler", [raise_input_error, raise_unexpected])
+def test_admitted_call_that_fails_still_counts(handler):
+    runtime = make_runtime(rate_limit=SlidingWindowLimiter(1))
+
+    try:
+        run_ok(runtime, handler)
+    except RuntimeError:
+        pass
+    result = run_ok(runtime)
+
+    assert result.is_error is True
+    assert result.content[0].text.startswith("RATE_LIMITED: ")
+
+
+def test_runtime_without_a_rate_limit_admits_every_call():
+    runtime = make_runtime()
+
+    results = [run_ok(runtime) for _ in range(700)]
+
+    assert not any(result.is_error for result in results)
 
 
 def test_context_data_is_built_for_the_caller_and_its_cache():
