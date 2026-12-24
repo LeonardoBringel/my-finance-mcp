@@ -1,6 +1,7 @@
 """Personal token required on /mcp, over create_app and the real lifespan."""
 
 import json
+import re
 import time
 import warnings
 from functools import partial
@@ -19,6 +20,7 @@ from my_finance_mcp.data.db import DatabaseUnavailableError
 from my_finance_mcp.main import create_app
 from my_finance_mcp.server.app import build_mcp_server
 from my_finance_mcp.server.runtime import ToolRuntime
+from tests.unit.test_catalog import RecordsData
 from tests.unit.test_main import _settings
 from tests.unit.test_mcp_http import (
     ALLOWED_HOST,
@@ -337,6 +339,73 @@ def test_unexpected_lookup_failure_is_a_server_error(monkeypatch):
 
     assert response.status_code == 500
     assert calls == []
+
+
+def _tool_call(name: str) -> dict:
+    return {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": {}},
+    }
+
+
+@pytest.fixture
+def readable_database(monkeypatch):
+    """A supported schema and the same sample rows for every user."""
+    monkeypatch.setattr(main, "read_schema_revisions", lambda engine: ["0009"])
+    monkeypatch.setattr(main, "DbUserData", lambda *args: RecordsData(USER_ID))
+
+
+def test_rate_limit_sums_the_tokens_and_tools_of_a_user(
+    versions, readable_database
+):
+    first_token, second_token = _token(), _token()
+    client = TestClient(create_app(_settings(RATE_LIMIT_PER_MINUTE=2)))
+
+    def call(tool, token):
+        response = _post(
+            client, _tool_call(tool), Authorization=f"Bearer {token}"
+        )
+        assert response.status_code == 200
+        return response.json()["result"]
+
+    with client:
+        admitted = [
+            call("get_date_context", first_token),
+            call("list_categories", second_token),
+        ]
+        refused = call("get_date_context", first_token)
+        other_user = call(
+            "get_date_context", _token(OTHER_USER_ID, OTHER_TOKEN_VERSION)
+        )
+
+    assert first_token != second_token
+    assert [result["isError"] for result in admitted] == [False, False]
+    assert refused["isError"] is True
+    [block] = refused["content"]
+    assert re.fullmatch(
+        r"RATE_LIMITED: Limite de 2 chamadas por minuto atingido\. "
+        r"Tente de novo em \d+ segundos\.",
+        block["text"],
+    )
+    assert other_user["isError"] is False
+
+
+def test_listing_tools_does_not_use_the_rate_limit(versions, readable_database):
+    token = _token()
+    client = TestClient(create_app(_settings(RATE_LIMIT_PER_MINUTE=1)))
+
+    with client:
+        for _ in range(3):
+            assert _post(client, Authorization=f"Bearer {token}").is_success
+        response = _post(
+            client,
+            _tool_call("get_date_context"),
+            Authorization=f"Bearer {token}",
+        )
+
+    assert response.json()["result"]["isError"] is False
 
 
 class Identity(BaseModel):

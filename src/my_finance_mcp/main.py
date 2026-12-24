@@ -27,6 +27,7 @@ from my_finance_mcp.data.user_data import DbUserData
 from my_finance_mcp.domain.clock import SystemClock
 from my_finance_mcp.server.app import build_mcp_server, create_mcp_app
 from my_finance_mcp.server.mount import McpMount
+from my_finance_mcp.server.rate_limit import SlidingWindowLimiter
 from my_finance_mcp.server.runtime import (
     ToolRuntime,
     require_supported_schema,
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         SystemClock(),
         schema_check=partial(require_supported_schema, revision_reader),
         user_data=partial(DbUserData, engine, fernet),
+        rate_limit=SlidingWindowLimiter(settings.RATE_LIMIT_PER_MINUTE),
     )
 
     # Each request reads users.token_version again, so a revocation takes
