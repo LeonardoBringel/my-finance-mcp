@@ -127,6 +127,20 @@ def test_mcp_without_a_usable_token_is_unauthorized(versions, headers):
     assert calls == []
 
 
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_other_methods_of_mcp_without_a_token_are_unauthorized(
+    versions, method
+):
+    client, _ = _client()
+
+    with client:
+        response = client.request(
+            method, "/mcp", headers={**MCP_HEADERS, "Host": ALLOWED_HOST}
+        )
+
+    _assert_unauthorized(response)
+
+
 def test_mcp_with_a_token_for_another_audience_is_unauthorized(versions):
     other = _settings(MCP_PUBLIC_URL="https://other-mcp.x.ts.net/mcp")
     client, calls = _client()
