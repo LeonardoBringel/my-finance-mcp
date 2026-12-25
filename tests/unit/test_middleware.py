@@ -174,6 +174,24 @@ def test_unhandled_exception_keeps_the_id_and_hides_its_text(
     assert MARKER not in json.dumps(lines)
 
 
+def test_internal_error_envelope_carries_the_request_id(monkeypatch):
+    # The MCP app answers its own failures; only a route of the project
+    # reaches the handler that builds this envelope.
+    def broken(engine):
+        raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(main, "read_schema_revisions", broken)
+
+    with running_client() as client:
+        response = client.get("/ready", headers={"X-Request-ID": "boom-2"})
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "error": {"code": "INTERNAL", "message": "Erro interno."}
+    }
+    assert response.headers.get_list("x-request-id") == ["boom-2"]
+
+
 def test_exception_after_the_response_started_is_logged_as_500(caplog):
     async def failing_app(scope, receive, send):
         await send({"type": "http.response.start", "status": 200})
