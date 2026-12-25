@@ -10,6 +10,7 @@ from my_finance_mcp.config import (
     Settings,
     format_settings_error,
     load_settings_or_exit,
+    parse_otlp_headers,
 )
 
 # Unique markers so a leak of any value into logs or errors is detectable.
@@ -275,6 +276,97 @@ def test_tracing_with_endpoint_is_accepted(valid_env, monkeypatch):
     assert settings.OTEL_EXPORTER_OTLP_ENDPOINT == "http://otel:4317"
 
 
+INVALID_ENDPOINTS = ["ZZSECRET:4318", "ftp://ZZSECRET", "http://"]
+# The last four would only fail when the header is sent, and the HTTP client
+# quotes the offending text in its error.
+INVALID_HEADERS = [
+    "ZZSECRET",
+    "=ZZSECRET",
+    " =ZZSECRET",
+    "x-v=4,ZZSECRET",
+    "Authorization: Bearer ZZSECRET=",
+    "x-key=ZZSECRET%0Ax-other: 1",
+    "x-key=ZZSECRET%00",
+    "x-key=ZZSECRET€",
+]
+
+
+@pytest.mark.parametrize("endpoint", INVALID_ENDPOINTS)
+def test_tracing_endpoint_must_be_an_absolute_http_url(
+    valid_env, monkeypatch, caplog, endpoint
+):
+    monkeypatch.setenv("TRACING_ENABLED", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
+
+    assert boot_errors(caplog) == [
+        f"OTEL_EXPORTER_OTLP_ENDPOINT: {URL_MESSAGE}"
+    ]
+    assert "ZZSECRET" not in caplog.text
+
+
+@pytest.mark.parametrize("headers", INVALID_HEADERS)
+def test_malformed_tracing_headers_exit(
+    valid_env, monkeypatch, caplog, headers
+):
+    monkeypatch.setenv("TRACING_ENABLED", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel:4318")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", headers)
+
+    assert boot_errors(caplog) == [
+        "OTEL_EXPORTER_OTLP_HEADERS: "
+        "deve ser uma lista chave=valor separada por vírgulas"
+    ]
+    assert "ZZSECRET" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "endpoint,headers", [*zip(INVALID_ENDPOINTS, INVALID_HEADERS), ("", "")]
+)
+def test_tracing_variables_are_ignored_while_tracing_is_off(
+    valid_env, monkeypatch, endpoint, headers
+):
+    monkeypatch.setenv("TRACING_ENABLED", "false")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", headers)
+
+    assert load_settings_or_exit().TRACING_ENABLED is False
+
+
+def test_tracing_headers_are_stored_as_a_secret(valid_env, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setenv("TRACING_ENABLED", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel:4318")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "x-key=ZZSECRET-otlp")
+
+    settings = load_settings_or_exit()
+
+    headers = settings.OTEL_EXPORTER_OTLP_HEADERS
+    assert headers.get_secret_value() == "x-key=ZZSECRET-otlp"
+    assert "ZZSECRET-otlp" not in repr(settings)
+    assert "ZZSECRET-otlp" not in str(settings)
+    assert "ZZSECRET-otlp" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        (
+            "Authorization=Bearer sk,x-v=4",
+            {"Authorization": "Bearer sk", "x-v": "4"},
+        ),
+        ("Authorization=Bearer%20sk", {"Authorization": "Bearer sk"}),
+        ("Authorization=Basic cGs6c2s==", {"Authorization": "Basic cGs6c2s=="}),
+        ("x-list=a%2Cb", {"x-list": "a,b"}),
+        (" x-a = 1 , x-b=2,", {"x-a": "1", "x-b": "2"}),
+        ("x-empty=", {"x-empty": ""}),
+        ("", {}),
+        ("  ", {}),
+    ],
+)
+def test_otlp_headers_are_parsed_from_the_list(raw, expected):
+    assert parse_otlp_headers(raw) == expected
+
+
 @pytest.mark.parametrize("value", ["maybe", ""])
 def test_non_boolean_tracing_exits(valid_env, monkeypatch, caplog, value):
     monkeypatch.setenv("TRACING_ENABLED", value)
@@ -392,6 +484,7 @@ def test_optional_variables_take_defaults(valid_env):
     assert settings.LOG_LEVEL == "INFO"
     assert settings.TRACING_ENABLED is False
     assert settings.OTEL_EXPORTER_OTLP_ENDPOINT is None
+    assert settings.OTEL_EXPORTER_OTLP_HEADERS is None
 
 
 def test_empty_token_issuer_exits(valid_env, monkeypatch, caplog):

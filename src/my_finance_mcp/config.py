@@ -2,9 +2,10 @@
 
 import binascii
 import logging
+import re
 import sys
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from cryptography.fernet import Fernet
 from pydantic import (
@@ -42,6 +43,9 @@ LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 REQUIRED_MESSAGE = "obrigatória"
 URL_SCHEMES = ("http", "https")
 URL_MESSAGE = "deve ser uma URL http ou https absoluta"
+HEADERS_MESSAGE = "deve ser uma lista chave=valor separada por vírgulas"
+HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
+HEADER_VALUE = re.compile(r"[\t\x20-\x7e\xa0-\xff]*")
 
 
 def _split_url(value: str):
@@ -52,6 +56,28 @@ def _split_url(value: str):
     except ValueError:
         pass
     raise ValueError(URL_MESSAGE)
+
+
+def parse_otlp_headers(raw: str) -> dict[str, str]:
+    """Headers from a comma-separated key=value list, values percent-decoded.
+
+    Text that does not fit an HTTP header is refused here because the HTTP
+    client would quote it, secret included, in the error of every export.
+    """
+    headers = {}
+    for item in raw.split(","):
+        if not item.strip():
+            continue
+        name, separator, value = item.partition("=")
+        name, value = name.strip(), unquote(value).strip()
+        if not (
+            separator
+            and HEADER_NAME.fullmatch(name)
+            and HEADER_VALUE.fullmatch(value)
+        ):
+            raise ValueError(HEADERS_MESSAGE)
+        headers[name] = value
+    return headers
 
 
 class Settings(BaseSettings):
@@ -84,6 +110,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     TRACING_ENABLED: bool = False
     OTEL_EXPORTER_OTLP_ENDPOINT: str | None = Field(None, validate_default=True)
+    OTEL_EXPORTER_OTLP_HEADERS: SecretStr | None = None
 
     @field_validator(*REQUIRED_FIELDS, "MCP_TOKEN_ISSUER", mode="before")
     @classmethod
@@ -167,8 +194,19 @@ class Settings(BaseSettings):
     ) -> str | None:
         if value is not None and not value.strip():
             value = None
-        if value is None and info.data.get("TRACING_ENABLED") is True:
-            raise ValueError("obrigatória quando TRACING_ENABLED=true")
+        if info.data.get("TRACING_ENABLED") is True:
+            if value is None:
+                raise ValueError("obrigatória quando TRACING_ENABLED=true")
+            _split_url(value)
+        return value
+
+    @field_validator("OTEL_EXPORTER_OTLP_HEADERS")
+    @classmethod
+    def _check_headers_when_tracing(
+        cls, value: SecretStr | None, info: ValidationInfo
+    ) -> SecretStr | None:
+        if value is not None and info.data.get("TRACING_ENABLED") is True:
+            parse_otlp_headers(value.get_secret_value())
         return value
 
 

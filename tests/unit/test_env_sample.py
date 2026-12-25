@@ -27,6 +27,10 @@ def test_sample_has_exactly_one_key_per_settings_field():
     assert sorted(keys) == sorted(Settings.model_fields)
 
 
+def test_sample_leaves_the_tracing_headers_empty():
+    assert dict(sample_entries())["OTEL_EXPORTER_OTLP_HEADERS"] == ""
+
+
 def test_sample_secrets_are_placeholders():
     values = dict(sample_entries())
 
