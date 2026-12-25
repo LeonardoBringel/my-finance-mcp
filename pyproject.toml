@@ -28,7 +28,7 @@ my-finance-mcp-token = "my_finance_mcp.cli:main"
 [dependency-groups]
 dev = [
     "black>=26.5.1",
-    "httpx>=0.28.0",
+    "httpx2>=2.16.0",
     "isort>=6.0.1",
     "jsonschema>=4.26.0",
     "pre-commit>=4.7.0",
