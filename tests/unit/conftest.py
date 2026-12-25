@@ -6,9 +6,17 @@ import threading
 
 import pytest
 import requests
+from mcp.shared import _otel as mcp_otel
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
+
+from my_finance_mcp.observability import spans
 
 
 @pytest.fixture
@@ -77,6 +85,28 @@ class FakeCollector:
             for scope_spans in resource_spans.scope_spans
             for span in scope_spans.spans
         ]
+
+
+def record_spans_with(monkeypatch, provider: TracerProvider) -> None:
+    """Sends the spans of the project and of the MCP SDK to provider.
+
+    The global provider can only be set once per process, so the tracers are
+    replaced instead.
+    """
+    monkeypatch.setattr(spans, "_tracer", provider.get_tracer("my_finance_mcp"))
+    monkeypatch.setattr(
+        mcp_otel, "_tracer", provider.get_tracer("mcp-python-sdk")
+    )
+
+
+@pytest.fixture
+def finished_spans(monkeypatch):
+    """Records spans in memory and returns the finished ones, oldest first."""
+    memory = InMemorySpanExporter()
+    provider = TracerProvider(shutdown_on_exit=False)
+    provider.add_span_processor(SimpleSpanProcessor(memory))
+    record_spans_with(monkeypatch, provider)
+    return memory.get_finished_spans
 
 
 @pytest.fixture
