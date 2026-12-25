@@ -121,3 +121,73 @@ claude mcp add --transport http my-finance https://finance-mcp.<tailnet>.ts.net/
   de novo. Os tokens assinados com o segredo antigo deixam de valer.
 
 Depois de revogar, emita um novo token com `my-finance-mcp-token issue`.
+
+## Limite de chamadas
+
+Cada usuário pode fazer até `RATE_LIMIT_PER_MINUTE` chamadas de tool em
+qualquer janela de 60 s (padrão 30, de 1 a 600). A conta é por usuário e soma
+todos os tokens e todas as tools dele. Acima disso, o agente recebe um erro com
+o tempo de espera:
+
+```text
+RATE_LIMITED: Limite de 30 chamadas por minuto atingido. Tente de novo em 12 segundos.
+```
+
+A chamada recusada não conta na janela; a que foi aceita e terminou em erro
+conta. As contagens ficam em memória, então reiniciar o serviço as zera.
+
+## Logs
+
+O serviço escreve um objeto JSON por linha no stderr. Toda linha tem
+`timestamp`, `level`, `logger` e `message`, e as linhas de uma requisição têm o
+mesmo `request_id`. As principais são:
+
+| `message`      | Campos                                                             |
+| -------------- | ------------------------------------------------------------------ |
+| `tool call`    | `tool`, `status`, `code` (só em erro), `duration_ms`, `user_id`, `jti` |
+| `http request` | `method`, `path`, `status_code`, `duration_ms`, `client_ip`        |
+| `mcp client`   | `client_name`, `client_version`                                    |
+
+O `request_id` volta no header `X-Request-ID` de toda resposta. O cliente pode
+mandar o próprio id nesse header, com até 64 letras sem acento, números ou
+hífens. Para ver tudo o que aconteceu numa requisição:
+
+```bash
+docker logs my-finance-mcp 2>&1 | jq -c 'select(.request_id == "<request-id>")'
+```
+
+O log não traz valores, descrições, categorias, textos de busca, tokens nem
+segredos. De uma exceção saem o tipo e a pilha, sem a mensagem.
+`LOG_LEVEL=DEBUG` vale só para o código do projeto e mostra também as
+requisições bem-sucedidas a `/health` e `/ready`.
+
+## Tracing
+
+O tracing é opcional e vem desligado. Com ele, cada mensagem MCP vira um span
+OpenTelemetry, enviado por OTLP/HTTP a um coletor, com spans internos para as
+consultas ao banco (`db.query`) e a descriptografia (`decrypt`). Os spans levam
+o nome da tool, a duração, o código de erro, o id numérico do usuário e o
+`request_id`, sem dado financeiro.
+
+| Variável                      | O que define                                                  |
+| ----------------------------- | ------------------------------------------------------------- |
+| `TRACING_ENABLED`             | `true` liga o tracing                                         |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | URL base do coletor; o serviço acrescenta `/v1/traces`        |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | Opcional e secreta: headers `chave=valor` separados por vírgula |
+
+Vírgula dentro de um valor vai como `%2C`, e `%` como `%25`.
+
+Exemplo de `.env` para o [Langfuse](https://langfuse.com/integrations/native/opentelemetry):
+
+```bash
+TRACING_ENABLED=true
+OTEL_EXPORTER_OTLP_ENDPOINT=https://langfuse.<tailnet>.ts.net/api/public/otel
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <secret-key>,langfuse-project-id=<project-id>,x-langfuse-ingestion-version=4
+```
+
+Não use `127.0.0.1` nem `localhost` no endpoint: de dentro do container, esses
+endereços apontam para o próprio container, não para o host. Use um endereço
+que o container alcance, como o da tailnet.
+
+Se o coletor estiver fora do ar, as tools respondem normalmente e os spans são
+descartados depois de alguns segundos de tentativas.

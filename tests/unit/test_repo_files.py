@@ -112,6 +112,43 @@ def test_readme_documents_claude_code_authorization_header():
     )
 
 
+def readme_section(title: str) -> str:
+    _, _, rest = readme().partition(f"\n## {title}\n")
+    return rest.partition("\n## ")[0]
+
+
+def test_readme_documents_the_rate_limit():
+    section = readme_section("Limite de chamadas")
+
+    for text in ("RATE_LIMIT_PER_MINUTE", "por usuário", "60 s"):
+        assert text in section
+    assert (
+        "RATE_LIMITED: Limite de 30 chamadas por minuto atingido. "
+        "Tente de novo em 12 segundos."
+    ) in section
+
+
+def test_readme_documents_the_log_and_how_to_filter_it():
+    section = readme_section("Logs")
+
+    for field in ("request_id", "duration_ms", "user_id", "X-Request-ID"):
+        assert field in section
+    assert "docker logs my-finance-mcp 2>&1 | jq" in section
+    assert 'select(.request_id == "' in section
+
+
+def test_readme_documents_tracing_with_the_langfuse_headers():
+    section = readme_section("Tracing")
+
+    assert "TRACING_ENABLED=true" in section
+    assert "OTEL_EXPORTER_OTLP_ENDPOINT=" in section
+    assert (
+        "OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <secret-key>,"
+        "langfuse-project-id=<project-id>,x-langfuse-ingestion-version=4"
+    ) in section
+    assert "127.0.0.1" in section
+
+
 def test_readme_documents_revocation_by_token_version_and_secret():
     content = readme()
 
