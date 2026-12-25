@@ -55,9 +55,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     app.state.tracer_provider.shutdown()
             finally:
                 app.state.engine.dispose()
-    except Exception:
+    except BaseException:
         # uvicorn only gets this failure as text, which the log formatter
-        # cuts, so its type and frames are logged here.
+        # cuts, so its type and frames are logged here. Starlette reports
+        # SystemExit and cancellations the same way.
         logger.exception("Application startup or shutdown failed")
         raise
 

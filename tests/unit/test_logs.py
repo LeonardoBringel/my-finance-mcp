@@ -282,16 +282,26 @@ def test_text_cached_by_another_handler_is_not_written():
     assert MARKER not in format_line(record)
 
 
-def test_traceback_quoted_in_the_message_is_cut():
-    exc = caught(raise_with_cause)
-    quoted = "".join(traceback.format_exception(exc))
+def raise_with_unraised_cause():
+    raise RuntimeError(MARKER) from ValueError(MARKER)
+
+
+def raise_group():
+    raise ExceptionGroup(MARKER, [ValueError(MARKER)])
+
+
+@pytest.mark.parametrize(
+    "action", [raise_with_cause, raise_with_unraised_cause, raise_group]
+)
+def test_traceback_quoted_in_the_message_is_left_out(action):
+    quoted = "".join(traceback.format_exception(caught(action)))
     assert MARKER in quoted
 
-    line = format_line(make_record(f"startup failed\n{quoted}"))
+    line = format_line(make_record(quoted))
 
     assert MARKER not in line
     assert json.loads(line)["message"] == (
-        "startup failed\nTraceback (most recent call last): omitted"
+        "Traceback (most recent call last): omitted"
     )
 
 

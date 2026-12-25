@@ -200,13 +200,15 @@ def test_driver_error_does_not_reveal_the_connection_secrets(
 
 
 @pytest.mark.parametrize("phase", ["startup", "shutdown"])
+@pytest.mark.parametrize("failure_type", [RuntimeError, SystemExit])
 def test_failed_startup_or_shutdown_is_located_without_its_text(
-    log_lines, monkeypatch, phase
+    log_lines, monkeypatch, phase, failure_type
 ):
     app = create_app(_settings())
 
     def fail(*args, **kwargs):
-        raise RuntimeError(EXCEPTION_MARKER)
+        # A cause that was never raised is the first thing a traceback shows.
+        raise failure_type(EXCEPTION_MARKER) from ValueError(EXCEPTION_MARKER)
 
     if phase == "startup":
         monkeypatch.setattr(app.state.mcp.session_manager, "run", fail)
@@ -226,7 +228,10 @@ def test_failed_startup_or_shutdown_is_located_without_its_text(
         line["message"] for line in lines
     ]
     [failure] = [line for line in lines if "exception" in line]
-    assert failure["exception"]["type"] == "builtins.RuntimeError"
+    assert exception_types(failure["exception"]) == [
+        f"builtins.{failure_type.__name__}",
+        "builtins.ValueError",
+    ]
     assert re.search(r"test_log_privacy\.py:\d+ in fail", json.dumps(failure))
 
 

@@ -71,8 +71,11 @@ def _message(record: logging.LogRecord) -> str:
         # its exception.
         message = message.partition("\n")[0]
     # uvicorn logs a failed startup or shutdown as a traceback in plain text.
-    head, header, _ = message.partition(TRACEBACK_HEADER)
-    return f"{head}{header} omitted" if header else message
+    # Nothing of it is kept: a cause that was never raised is written, text
+    # included, before the header.
+    if TRACEBACK_HEADER in message:
+        return f"{TRACEBACK_HEADER} omitted"
+    return message
 
 
 class JsonFormatter(logging.Formatter):
