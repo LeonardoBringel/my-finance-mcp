@@ -257,6 +257,22 @@ def test_exception_repeated_inside_a_group_is_described_once():
     assert "cause" not in description["exceptions"][0]
 
 
+def test_group_member_that_caused_another_member_is_described_once():
+    cause = ValueError(MARKER)
+    failure = RuntimeError(MARKER)
+    failure.__cause__ = cause
+
+    description = describe_exception(ExceptionGroup(MARKER, [failure, cause]))
+
+    assert description["exceptions"] == [
+        {
+            "type": "builtins.RuntimeError",
+            "frames": [],
+            "cause": {"type": "builtins.ValueError", "frames": []},
+        }
+    ]
+
+
 def test_text_cached_by_another_handler_is_not_written():
     exc = caught(raise_marker)
     record = make_record("failed", exc_info=(type(exc), exc, exc.__traceback__))
