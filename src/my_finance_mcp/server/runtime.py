@@ -15,6 +15,8 @@ from my_finance_mcp.data.db import SchemaUnreadableError, is_supported_schema
 from my_finance_mcp.data.user_data import UserData
 from my_finance_mcp.domain.clock import Clock
 from my_finance_mcp.domain.errors import ToolInputError
+from my_finance_mcp.observability.request_id import request_id_var
+from my_finance_mcp.observability.spans import annotate_tool_span
 from my_finance_mcp.server.schemas.envelope import (
     D,
     Meta,
@@ -139,6 +141,10 @@ class ToolRuntime:
                 is_error=True,
             )
         finally:
+            # The current span is the one the MCP SDK opened for this message.
+            annotate_tool_span(
+                user.user_id if user else None, request_id_var.get(), code
+            )
             logger.info(
                 "tool call",
                 extra={
