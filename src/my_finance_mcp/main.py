@@ -1,5 +1,6 @@
 """App factory, started by uvicorn with --factory."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
@@ -36,21 +37,29 @@ from my_finance_mcp.server.runtime import (
     require_supported_schema,
 )
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The SDK app's own lifespan does not run when mounted, so its session
     # manager is started here and stopped before the engine is disposed.
     try:
-        async with app.state.mcp.session_manager.run():
-            yield
-    finally:
         try:
-            # After the last call, so its spans are exported too.
-            if app.state.tracer_provider is not None:
-                app.state.tracer_provider.shutdown()
+            async with app.state.mcp.session_manager.run():
+                yield
         finally:
-            app.state.engine.dispose()
+            try:
+                # After the last call, so its spans are exported too.
+                if app.state.tracer_provider is not None:
+                    app.state.tracer_provider.shutdown()
+            finally:
+                app.state.engine.dispose()
+    except Exception:
+        # uvicorn only gets this failure as text, which the log formatter
+        # cuts, so its type and frames are logged here.
+        logger.exception("Application startup or shutdown failed")
+        raise
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

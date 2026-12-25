@@ -1,10 +1,13 @@
 """JSON log lines: fields, exceptions without their text and the handler."""
 
+import asyncio
+import gc
 import json
 import logging
 import logging.config
 import re
 import sys
+import traceback
 from datetime import datetime
 
 import pytest
@@ -261,6 +264,41 @@ def test_text_cached_by_another_handler_is_not_written():
     assert MARKER in record.exc_text
 
     assert MARKER not in format_line(record)
+
+
+def test_traceback_quoted_in_the_message_is_cut():
+    exc = caught(raise_with_cause)
+    quoted = "".join(traceback.format_exception(exc))
+    assert MARKER in quoted
+
+    line = format_line(make_record(f"startup failed\n{quoted}"))
+
+    assert MARKER not in line
+    assert json.loads(line)["message"] == (
+        "startup failed\nTraceback (most recent call last): omitted"
+    )
+
+
+def test_unread_task_failure_is_described_without_its_text(emitted):
+    configure_logging("INFO")
+
+    async def fail():
+        raise RuntimeError(MARKER)
+
+    async def leave_a_failed_task_behind():
+        task = asyncio.ensure_future(fail())
+        await asyncio.wait([task])
+        del task
+        gc.collect()
+
+    asyncio.run(leave_a_failed_task_behind())
+
+    [line] = emitted()
+    assert line["logger"] == "asyncio"
+    assert line["message"] == "Task exception was never retrieved"
+    assert line["exception"]["type"] == "builtins.RuntimeError"
+    assert functions(line["exception"]) == ["fail"]
+    assert MARKER not in json.dumps(line)
 
 
 def test_exc_info_without_an_active_exception_is_ignored():

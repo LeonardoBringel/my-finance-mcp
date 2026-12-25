@@ -60,6 +60,21 @@ def _describe(exc: BaseException, seen: set[int]) -> dict:
     return description
 
 
+TRACEBACK_HEADER = "Traceback (most recent call last):"
+
+
+def _message(record: logging.LogRecord) -> str:
+    """The message without the text of an exception quoted by a library."""
+    message = record.getMessage()
+    if record.name == "asyncio":
+        # The lines after the first one are reprs of the failed task and of
+        # its exception.
+        message = message.partition("\n")[0]
+    # uvicorn logs a failed startup or shutdown as a traceback in plain text.
+    head, header, _ = message.partition(TRACEBACK_HEADER)
+    return f"{head}{header} omitted" if header else message
+
+
 class JsonFormatter(logging.Formatter):
     """One ASCII JSON object per record.
 
@@ -73,7 +88,7 @@ class JsonFormatter(logging.Formatter):
             "timestamp": moment.isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": _message(record),
             "request_id": request_id_var.get(),
         }
         for name in EXTRA_FIELDS:

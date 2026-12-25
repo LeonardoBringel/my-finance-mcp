@@ -1,12 +1,15 @@
 """No user data or secret reaches the log, with the real app in DEBUG."""
 
+import asyncio
 import json
 import logging
 import re
 
 import psycopg
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
+from uvicorn.lifespan.on import LifespanOn
 
 from my_finance_mcp import main
 from my_finance_mcp.config import Settings
@@ -194,6 +197,37 @@ def test_driver_error_does_not_reveal_the_connection_secrets(
     assert answer["isError"] is True
     [failure] = [line for line in lines if "exception" in line]
     assert "psycopg.OperationalError" in exception_types(failure["exception"])
+
+
+@pytest.mark.parametrize("phase", ["startup", "shutdown"])
+def test_failed_startup_or_shutdown_is_located_without_its_text(
+    log_lines, monkeypatch, phase
+):
+    app = create_app(_settings())
+
+    def fail(*args, **kwargs):
+        raise RuntimeError(EXCEPTION_MARKER)
+
+    if phase == "startup":
+        monkeypatch.setattr(app.state.mcp.session_manager, "run", fail)
+    else:
+        monkeypatch.setattr(app.state.engine, "dispose", fail)
+
+    async def serve():
+        lifespan = LifespanOn(uvicorn.Config(app, log_config=None))
+        await lifespan.startup()
+        await lifespan.shutdown()
+
+    asyncio.run(serve())
+
+    lines = log_lines()
+    assert "ZZEXCTEXT" not in json.dumps(lines)
+    assert f"Application {phase} failed. Exiting." in [
+        line["message"] for line in lines
+    ]
+    [failure] = [line for line in lines if "exception" in line]
+    assert failure["exception"]["type"] == "builtins.RuntimeError"
+    assert re.search(r"test_log_privacy\.py:\d+ in fail", json.dumps(failure))
 
 
 @pytest.mark.parametrize("rejected", ["garbage", "revoked"])
