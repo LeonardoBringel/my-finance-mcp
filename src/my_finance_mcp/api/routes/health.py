@@ -3,7 +3,9 @@
 import logging
 from collections.abc import Callable
 
-from fastapi import APIRouter, Depends, Request
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
 from my_finance_mcp.api.errors import ApiError
 from my_finance_mcp.data.db import (
@@ -13,8 +15,6 @@ from my_finance_mcp.data.db import (
 )
 
 logger = logging.getLogger(__name__)
-
-router = APIRouter()
 
 
 def _unsupported_schema() -> ApiError:
@@ -27,19 +27,15 @@ def get_revision_reader(request: Request) -> Callable[[], list[str]]:
     return request.app.state.revision_reader
 
 
-@router.get("/health")
-def health() -> dict:
-    return {"status": "ok"}
+def health(request: Request) -> JSONResponse:
+    return JSONResponse({"status": "ok"})
 
 
-# Plain def: FastAPI runs it in the threadpool, so a slow database read does
+# Plain def: Starlette runs it in the threadpool, so a slow database read does
 # not block the event loop.
-@router.get("/ready")
-def ready(
-    reader: Callable[[], list[str]] = Depends(get_revision_reader),
-) -> dict:
+def ready(request: Request) -> JSONResponse:
     try:
-        revisions = reader()
+        revisions = get_revision_reader(request)()
     except DatabaseUnavailableError:
         raise ApiError(503, "DB_UNAVAILABLE", "Banco de dados indisponível.")
     except SchemaUnreadableError:
@@ -50,4 +46,9 @@ def ready(
         logger.warning("Revisões de schema não suportadas: %r", revisions)
         raise _unsupported_schema()
 
-    return {"status": "ready", "schema_revisions": sorted(set(revisions))}
+    return JSONResponse(
+        {"status": "ready", "schema_revisions": sorted(set(revisions))}
+    )
+
+
+routes = [Route("/health", health), Route("/ready", ready)]

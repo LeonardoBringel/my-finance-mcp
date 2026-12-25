@@ -8,7 +8,7 @@ import re
 import psycopg
 import pytest
 import uvicorn
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from uvicorn.lifespan.on import LifespanOn
 
 from my_finance_mcp import main

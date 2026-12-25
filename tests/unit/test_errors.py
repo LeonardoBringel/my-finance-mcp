@@ -5,8 +5,11 @@ import logging
 import re
 
 import pytest
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
+from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+from starlette.testclient import TestClient
 
 from my_finance_mcp.api.errors import (
     ApiError,
@@ -21,29 +24,27 @@ MARKER = "marker-secret-text"
 
 @pytest.fixture
 def client():
-    app = FastAPI()
-    register_error_handlers(app)
-
-    @app.get("/boom")
-    def boom():
+    def boom(request):
         raise RuntimeError(MARKER)
 
-    @app.get("/items/{item_id}")
-    def get_item(item_id: int):
-        return {"item_id": item_id}
+    def only_post(request):
+        return JSONResponse({})
 
-    @app.post("/only-post")
-    def only_post():
-        return {}
-
-    @app.get("/api-error")
-    def api_error():
+    def api_error(request):
         raise ApiError(503, "CUSTOM_CODE", "Mensagem própria.")
 
-    @app.get("/teapot")
-    def teapot():
+    def teapot(request):
         raise HTTPException(status_code=418, detail="internal detail")
 
+    app = Starlette(
+        routes=[
+            Route("/boom", boom),
+            Route("/only-post", only_post, methods=["POST"]),
+            Route("/api-error", api_error),
+            Route("/teapot", teapot),
+        ]
+    )
+    register_error_handlers(app)
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -68,12 +69,6 @@ def test_wrong_method_returns_method_not_allowed_with_allow_header(client):
         response, 405, "METHOD_NOT_ALLOWED", "Método não permitido."
     )
     assert response.headers["allow"] == "POST"
-
-
-def test_invalid_parameter_returns_invalid_request(client):
-    response = client.get("/items/not-a-number")
-
-    _assert_error_body(response, 422, "INVALID_REQUEST", "Requisição inválida.")
 
 
 def test_other_http_exception_uses_generic_code_without_detail(client):

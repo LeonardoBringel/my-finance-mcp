@@ -5,7 +5,7 @@ import time
 from contextlib import asynccontextmanager
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from my_finance_mcp import main
 from my_finance_mcp.auth.tokens import issue_token
@@ -291,7 +291,62 @@ def test_post_on_health_routes_is_method_not_allowed(path):
 
     assert response.status_code == 405
     assert response.json() == METHOD_NOT_ALLOWED_BODY
-    assert response.headers["allow"] == "GET"
+    assert sorted(response.headers["allow"].split(", ")) == ["GET", "HEAD"]
+
+
+def test_path_above_a_declared_path_is_not_found():
+    client, _ = _client()
+
+    with client:
+        response = client.get("/.well-known/oauth-protected-resource")
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND_BODY
+
+
+@pytest.mark.parametrize("method", ["HEAD", "OPTIONS", "PATCH", "PUT"])
+def test_methods_the_sdk_refuses_get_its_own_answer(method):
+    client, calls = _client()
+
+    with client:
+        response = client.request(
+            method,
+            "/mcp",
+            headers={**MCP_HEADERS, **_bearer(), "Host": ALLOWED_HOST},
+        )
+
+    assert response.status_code == 405
+    # The SDK lists its methods; a route of the project would not.
+    assert response.headers["allow"] == "GET, POST, DELETE"
+    assert calls == []
+
+
+def test_post_on_the_resource_metadata_gets_the_plain_answer_of_the_sdk():
+    client, _ = _client()
+
+    with client:
+        response = client.post("/.well-known/oauth-protected-resource/mcp")
+
+    assert response.status_code == 405
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert response.text == "Method Not Allowed"
+
+
+def test_health_and_mcp_answer_under_a_root_path():
+    app = create_app(_settings())
+
+    with TestClient(app, root_path="/finance") as client:
+        health = client.get("/finance/health")
+        listed = client.post(
+            "/finance/mcp",
+            content=json.dumps(TOOLS_LIST).encode(),
+            headers={**MCP_HEADERS, **_bearer(), "Host": ALLOWED_HOST},
+        )
+
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok"}
+    assert listed.status_code == 200
+    assert _listed_tools(listed) == TOOLS_LIST_RESULT
 
 
 def _spy_shutdown(monkeypatch, app, events, fail: bool = False):

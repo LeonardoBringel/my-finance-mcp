@@ -6,7 +6,7 @@ import uuid
 from contextlib import contextmanager
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from my_finance_mcp import main
 from my_finance_mcp.api.middleware import RequestContextMiddleware

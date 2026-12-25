@@ -9,7 +9,6 @@ import time
 import pytest
 import requests
 from cryptography.fernet import Fernet
-from fastapi.testclient import TestClient
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import (
@@ -28,6 +27,7 @@ from opentelemetry.trace import (
     StatusCode,
     TraceFlags,
 )
+from starlette.testclient import TestClient
 
 from my_finance_mcp import main
 from my_finance_mcp.config import Settings
@@ -347,6 +347,7 @@ def test_tool_spans_reach_the_collector_without_user_data(
 
     with TestClient(create_app(settings)) as client:
         assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 200
         answer = _call(client, "search_transactions", search)
 
     # The marked row matched the marked arguments.

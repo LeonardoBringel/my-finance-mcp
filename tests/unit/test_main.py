@@ -10,13 +10,13 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 from cryptography.fernet import Fernet
-from fastapi.testclient import TestClient
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import (
     AuthenticatedUser as SdkAuthenticatedUser,
 )
 from mcp.server.auth.provider import AccessToken
 from pydantic import BaseModel
+from starlette.testclient import TestClient
 
 from my_finance_mcp import main
 from my_finance_mcp.api.routes.health import get_revision_reader

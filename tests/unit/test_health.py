@@ -1,14 +1,16 @@
 """Liveness (/health) and readiness (/ready)."""
 
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from starlette.applications import Starlette
+from starlette.testclient import TestClient
 
 from my_finance_mcp.api.errors import register_error_handlers
-from my_finance_mcp.api.routes.health import get_revision_reader, router
+from my_finance_mcp.api.routes.health import get_revision_reader, routes
 from my_finance_mcp.data import db
 from my_finance_mcp.data.db import (
     DatabaseUnavailableError,
@@ -31,16 +33,10 @@ UNSUPPORTED_SCHEMA_BODY = {
 }
 
 
-def _app() -> FastAPI:
-    app = FastAPI()
-    register_error_handlers(app)
-    app.include_router(router)
-    return app
-
-
 def _client_with_reader(reader) -> TestClient:
-    app = _app()
-    app.dependency_overrides[get_revision_reader] = lambda: reader
+    app = Starlette(routes=routes)
+    register_error_handlers(app)
+    app.state.revision_reader = reader
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -70,14 +66,7 @@ def test_health_is_ok_without_touching_the_reader():
         calls.append("reader")
         raise AssertionError("/health called the revision reader")
 
-    def dependency_must_not_run():
-        calls.append("dependency")
-        raise AssertionError("/health resolved the revision reader")
-
-    app = _app()
-    app.state.revision_reader = reader_must_not_run
-    app.dependency_overrides[get_revision_reader] = dependency_must_not_run
-    client = TestClient(app, raise_server_exceptions=False)
+    client = _client_with_reader(reader_must_not_run)
 
     response = client.get("/health")
 
@@ -152,15 +141,48 @@ def test_get_revision_reader_returns_the_app_reader():
     assert get_revision_reader(request) is sentinel
 
 
-def test_ready_uses_the_app_reader_by_default():
-    app = _app()
-    app.state.revision_reader = _returning(["0009"])
-    client = TestClient(app, raise_server_exceptions=False)
+@pytest.mark.parametrize(
+    ("path", "reader", "status"),
+    [
+        ("/health", _returning(["0009"]), 200),
+        ("/ready", _returning(["0009"]), 200),
+        ("/ready", _raising(DatabaseUnavailableError()), 503),
+        ("/ready", _returning([]), 503),
+    ],
+)
+def test_head_has_the_status_of_get_without_a_body(path, reader, status):
+    client = _client_with_reader(reader)
 
-    response = client.get("/ready")
+    response = client.head(path)
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "ready", "schema_revisions": ["0009"]}
+    assert response.status_code == status
+    assert client.get(path).status_code == status
+    assert response.content == b""
+
+
+def test_health_answers_while_ready_waits_for_the_database():
+    reading, release = threading.Event(), threading.Event()
+
+    def slow_reader():
+        reading.set()
+        release.wait(10)
+        return ["0009"]
+
+    # Entering the client keeps both requests on the same event loop.
+    with (
+        _client_with_reader(slow_reader) as client,
+        ThreadPoolExecutor() as pool,
+    ):
+        try:
+            ready = pool.submit(client.get, "/ready")
+            assert reading.wait(5)
+            health = pool.submit(client.get, "/health").result(timeout=5)
+            assert not ready.done()
+        finally:
+            release.set()
+
+        assert health.status_code == 200
+        assert ready.result(timeout=5).status_code == 200
 
 
 def test_routes_answer_without_authorization():
