@@ -12,7 +12,7 @@ from mcp_types import CallToolResult, TextContent
 
 from my_finance_mcp.auth.identity import AuthenticatedUser, current_user
 from my_finance_mcp.data.db import SchemaUnreadableError, is_supported_schema
-from my_finance_mcp.data.user_data import UserData
+from my_finance_mcp.data.user_data import CallCache, UserData
 from my_finance_mcp.domain.clock import Clock
 from my_finance_mcp.domain.errors import ToolInputError
 from my_finance_mcp.observability.request_id import request_id_var
@@ -28,10 +28,6 @@ from my_finance_mcp.server.schemas.envelope import (
 logger = logging.getLogger(__name__)
 
 A = TypeVar("A")
-
-
-class CallCache(dict):
-    """Per-call cache; a dict subclass so it accepts weak references."""
 
 
 @dataclass(frozen=True)
