@@ -159,8 +159,9 @@ docker logs my-finance-mcp 2>&1 | jq -c 'select(.request_id == "<request-id>")'
 O log não traz valores, descrições, categorias, textos de busca, tokens nem
 segredos. De uma exceção saem o tipo e a pilha, sem a mensagem. Quando o banco
 recusa uma leitura, por falta de permissão ou de uma tabela, o log traz o motivo
-do PostgreSQL, que não inclui os valores da consulta. `LOG_LEVEL=DEBUG` vale só para o código do projeto e mostra também as
-requisições bem-sucedidas a `/health` e `/ready`.
+do PostgreSQL, que não inclui os valores da consulta. `LOG_LEVEL=DEBUG` vale só
+para o código do projeto e mostra também as requisições bem-sucedidas a
+`/health` e `/ready`.
 
 ## Tracing
 
