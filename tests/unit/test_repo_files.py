@@ -137,6 +137,13 @@ def test_readme_documents_the_log_and_how_to_filter_it():
     assert 'select(.request_id == "' in section
 
 
+def test_readme_tells_which_error_text_the_log_keeps():
+    section = " ".join(readme_section("Logs").split())
+
+    assert "De uma exceção saem o tipo e a pilha, sem a mensagem." in section
+    assert "o log traz o motivo do PostgreSQL" in section
+
+
 def test_readme_documents_tracing_with_the_langfuse_headers():
     section = readme_section("Tracing")
 
