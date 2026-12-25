@@ -144,6 +144,10 @@ def test_exported_span_keeps_only_the_allowed_content():
     assert exported.instrumentation_scope == span.instrumentation_scope
 
 
+def test_no_other_attribute_is_allowed():
+    assert tracing.ALLOWED_ATTRIBUTES == set(ALLOWED_ATTRIBUTES)
+
+
 class RecordingExporter(SpanExporter):
     def __init__(self) -> None:
         self.closed = 0
