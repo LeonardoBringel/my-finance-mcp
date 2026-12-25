@@ -10,6 +10,7 @@ from my_finance_mcp.data.crypto import decrypt, decrypt_decimal
 from my_finance_mcp.data.rows import LoadedRows, TransactionRow
 from my_finance_mcp.data.sql import read_all
 from my_finance_mcp.domain.category_types import UNCATEGORIZED_LABEL, flow_of
+from my_finance_mcp.observability.spans import internal_span, set_row_count
 
 # Matching the user on the join turns a category of another user into no
 # category, so its name never leaves this read.
@@ -37,8 +38,8 @@ def list_by_years(
     params = {"user_id": user_id, "years": list(years)}
     kept: dict[int, list[TransactionRow]] = {year: [] for year in years}
     skipped = dict.fromkeys(years, 0)
-    for row in read_all(engine, SELECT_BY_YEARS, params, _TABLE):
-        transaction = _to_transaction(row, fernet)
+    rows = read_all(engine, SELECT_BY_YEARS, params, _TABLE)
+    for row, transaction in zip(rows, _to_transactions(rows, fernet)):
         if transaction is None:
             skipped[row[1]] += 1
         else:
@@ -54,7 +55,7 @@ def list_installments(
 ) -> LoadedRows:
     """Rows of every year that belong to an installment group."""
     rows = read_all(engine, SELECT_INSTALLMENTS, {"user_id": user_id}, _TABLE)
-    transactions = [_to_transaction(row, fernet) for row in rows]
+    transactions = _to_transactions(rows, fernet)
     kept = tuple(t for t in transactions if t is not None)
     return LoadedRows(rows=kept, skipped=len(transactions) - len(kept))
 
@@ -65,6 +66,14 @@ def list_available_years(engine: Engine, user_id: int) -> list[int]:
         engine, SELECT_AVAILABLE_YEARS, {"user_id": user_id}, _TABLE
     )
     return [row[0] for row in rows]
+
+
+def _to_transactions(
+    rows: list[Row], fernet: Fernet
+) -> list[TransactionRow | None]:
+    with internal_span("decrypt", _TABLE) as span:
+        set_row_count(span, len(rows))
+        return [_to_transaction(row, fernet) for row in rows]
 
 
 def _to_transaction(row: Row, fernet: Fernet) -> TransactionRow | None:

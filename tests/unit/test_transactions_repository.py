@@ -289,6 +289,63 @@ def test_missing_grant_names_the_transactions_table(read, caplog):
     ]
 
 
+def span_summary(finished_spans) -> list[tuple]:
+    return [(s.name, s.parent, dict(s.attributes)) for s in finished_spans()]
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda engine: list_by_years(engine, FERNET, USER_ID, [2025, 2026]),
+        lambda engine: list_installments(engine, FERNET, USER_ID),
+    ],
+    ids=["by_years", "installments"],
+)
+def test_query_and_decryption_are_sibling_spans(read, finished_spans):
+    # The row with an unreadable date is dropped but was read and decrypted.
+    rows = [
+        db_row(id=1, year=2025),
+        db_row(id=2, date_text="07/04/2026"),
+        db_row(id=3),
+    ]
+    engine = FakeEngine({SELECT_BY_YEARS: rows, SELECT_INSTALLMENTS: rows})
+
+    read(engine)
+
+    attributes = {"app.table": "transactions", "app.row_count": 3}
+    assert span_summary(finished_spans) == [
+        ("db.query", None, attributes),
+        ("decrypt", None, attributes),
+    ]
+
+
+def test_available_years_have_no_decryption_span(finished_spans):
+    engine = FakeEngine({SELECT_AVAILABLE_YEARS: [(2024,), (2026,)]})
+
+    list_available_years(engine, USER_ID)
+
+    assert span_summary(finished_spans) == [
+        ("db.query", None, {"app.table": "transactions", "app.row_count": 2})
+    ]
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda engine: list_by_years(engine, FERNET, USER_ID, [2026]),
+        lambda engine: list_installments(engine, FERNET, USER_ID),
+    ],
+    ids=["by_years", "installments"],
+)
+def test_failed_query_has_no_decryption_span(read, finished_spans):
+    error = wrapped(psycopg.OperationalError("server closed the connection"))
+
+    with pytest.raises(DatabaseUnavailableError):
+        read(FakeEngine(query_error=error))
+
+    assert [span.name for span in finished_spans()] == ["db.query"]
+
+
 def test_decrypted_values_never_reach_the_log(caplog):
     caplog.set_level(logging.DEBUG)
     rows = [

@@ -186,6 +186,12 @@ class _Engine:
             self.events.append("close")
 
 
+def test_schema_read_has_no_span(finished_spans):
+    read_schema_revisions(_Engine(rows=["0009"]))
+
+    assert finished_spans() == ()
+
+
 @pytest.mark.parametrize("rows", [["0009"], ["0009", "0010"], []])
 def test_reader_sets_timeout_then_selects_in_one_transaction(rows):
     engine = _Engine(rows=rows)

@@ -4,6 +4,7 @@ import logging
 
 import psycopg
 import pytest
+from opentelemetry.trace import StatusCode
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from my_finance_mcp.data.db import DatabaseUnavailableError
@@ -38,6 +39,45 @@ def test_no_rows_is_an_empty_list():
 
     assert read_all(engine, SELECT, PARAMS, "categories") == []
     assert engine.events[-2:] == ["COMMIT", "close"]
+
+
+def test_query_span_has_only_the_table_and_the_row_count(finished_spans):
+    engine = FakeEngine({SELECT: [(1, "token-a"), (2, "token-b")]})
+
+    read_all(engine, SELECT, PARAMS, "categories")
+
+    [span] = finished_spans()
+    assert span.name == "db.query"
+    assert dict(span.attributes) == {
+        "app.table": "categories",
+        "app.row_count": 2,
+    }
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"connect_error": PoolTimeoutError("QueuePool limit reached")},
+        {
+            "query_error": wrapped(
+                psycopg.errors.UndefinedTable("relation does not exist"),
+                SELECT,
+                PARAMS,
+            )
+        },
+    ],
+    ids=["no-connection", "query"],
+)
+def test_failed_query_span_is_an_error_without_details(finished_spans, failure):
+    with pytest.raises(DatabaseUnavailableError):
+        read_all(FakeEngine(**failure), SELECT, PARAMS, "categories")
+
+    [span] = finished_spans()
+    assert span.name == "db.query"
+    assert span.status.status_code is StatusCode.ERROR
+    assert span.status.description is None
+    assert span.events == ()
+    assert dict(span.attributes) == {"app.table": "categories"}
 
 
 @pytest.mark.parametrize(

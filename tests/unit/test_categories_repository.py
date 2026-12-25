@@ -106,6 +106,49 @@ def test_count_without_uncategorized_group_is_zero():
     )
 
 
+def test_categories_query_and_decryption_are_sibling_spans(
+    fernet, finished_spans
+):
+    engine = FakeEngine(
+        {
+            SELECT_CATEGORIES: [
+                (1, encrypt(fernet, "Mercado"), encrypt(fernet, "saida")),
+                (2, encrypt(fernet, "Salário"), encrypt(fernet, "entrada")),
+            ]
+        }
+    )
+
+    list_categories(engine, fernet, USER_ID)
+
+    attributes = {"app.table": "categories", "app.row_count": 2}
+    assert [
+        (span.name, span.parent, dict(span.attributes))
+        for span in finished_spans()
+    ] == [("db.query", None, attributes), ("decrypt", None, attributes)]
+
+
+def test_count_has_no_decryption_span(finished_spans):
+    engine = FakeEngine({COUNT_BY_CATEGORY: [(1, 214), (None, 3)]})
+
+    count_transactions_by_category(engine, USER_ID)
+
+    [span] = finished_spans()
+    assert span.name == "db.query"
+    assert dict(span.attributes) == {
+        "app.table": "transactions",
+        "app.row_count": 2,
+    }
+
+
+def test_failed_categories_query_has_no_decryption_span(fernet, finished_spans):
+    error = wrapped(psycopg.OperationalError("server closed the connection"))
+
+    with pytest.raises(DatabaseUnavailableError):
+        list_categories(FakeEngine(query_error=error), fernet, USER_ID)
+
+    assert [span.name for span in finished_spans()] == ["db.query"]
+
+
 def test_decrypted_names_and_types_never_reach_the_log(fernet, caplog):
     caplog.set_level(logging.DEBUG)
     engine = FakeEngine(

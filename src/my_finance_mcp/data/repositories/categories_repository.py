@@ -7,6 +7,7 @@ from my_finance_mcp.data.crypto import decrypt
 from my_finance_mcp.data.rows import CategoryCounts, CategoryRow
 from my_finance_mcp.data.sql import read_all
 from my_finance_mcp.domain.category_types import flow_of
+from my_finance_mcp.observability.spans import internal_span, set_row_count
 
 SELECT_CATEGORIES = (
     "SELECT id, name, type FROM categories WHERE user_id = :user_id"
@@ -28,16 +29,18 @@ def list_categories(
         engine, SELECT_CATEGORIES, {"user_id": user_id}, "categories"
     )
     categories = []
-    for category_id, name, category_type in rows:
-        decrypted_type = decrypt(category_type, fernet)
-        categories.append(
-            CategoryRow(
-                id=category_id,
-                name=decrypt(name, fernet) or "",
-                type=decrypted_type,
-                flow=flow_of(decrypted_type),
+    with internal_span("decrypt", "categories") as span:
+        set_row_count(span, len(rows))
+        for category_id, name, category_type in rows:
+            decrypted_type = decrypt(category_type, fernet)
+            categories.append(
+                CategoryRow(
+                    id=category_id,
+                    name=decrypt(name, fernet) or "",
+                    type=decrypted_type,
+                    flow=flow_of(decrypted_type),
+                )
             )
-        )
     return categories
 
 

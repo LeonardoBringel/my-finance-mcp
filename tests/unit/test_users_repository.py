@@ -120,6 +120,13 @@ def test_token_version_is_the_int_of_the_row():
     assert type(version) is int
 
 
+def test_user_lookup_has_no_span(finished_spans):
+    # It runs while the token is checked, outside the span of any tool.
+    get_token_version(_Engine(rows=[(3,)]), 42)
+
+    assert finished_spans() == ()
+
+
 def test_username_hash_sets_timeout_then_selects_in_one_transaction():
     engine = _Engine(rows=[(42, 7)])
 
