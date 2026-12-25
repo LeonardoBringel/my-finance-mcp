@@ -122,6 +122,19 @@ def test_leaving_the_app_disposes_the_engine(monkeypatch):
     assert disposed == [()]
 
 
+def test_tracing_off_installs_no_provider(installed_providers, collector):
+    app = create_app(
+        _settings(OTEL_EXPORTER_OTLP_ENDPOINT="http://collector:4318")
+    )
+
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+
+    assert app.state.tracer_provider is None
+    assert installed_providers == []
+    assert collector.requests == []
+
+
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
 def test_docs_routes_are_not_exposed(path):
     client = TestClient(create_app(_settings()))

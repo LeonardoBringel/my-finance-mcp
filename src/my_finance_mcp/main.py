@@ -6,6 +6,7 @@ from functools import partial
 
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
+from opentelemetry import trace
 
 from my_finance_mcp.api.errors import register_error_handlers
 from my_finance_mcp.api.middleware import RequestContextMiddleware
@@ -26,6 +27,7 @@ from my_finance_mcp.data.repositories.users_repository import (
 from my_finance_mcp.data.user_data import DbUserData
 from my_finance_mcp.domain.clock import SystemClock
 from my_finance_mcp.observability.logs import configure_logging
+from my_finance_mcp.observability.tracing import build_tracer_provider
 from my_finance_mcp.server.app import build_mcp_server, create_mcp_app
 from my_finance_mcp.server.mount import McpMount
 from my_finance_mcp.server.rate_limit import SlidingWindowLimiter
@@ -43,7 +45,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with app.state.mcp.session_manager.run():
             yield
     finally:
-        app.state.engine.dispose()
+        try:
+            # After the last call, so its spans are exported too.
+            if app.state.tracer_provider is not None:
+                app.state.tracer_provider.shutdown()
+        finally:
+            app.state.engine.dispose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -54,6 +61,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Exits with code 1 on invalid configuration, before uvicorn binds.
         settings = load_settings_or_exit()
     configure_logging(settings.LOG_LEVEL)
+    tracer_provider = build_tracer_provider(settings)
+    if tracer_provider is not None:
+        trace.set_tracer_provider(tracer_provider)
 
     # Creating the engine does not connect; the database is first touched by
     # /ready.
@@ -87,9 +97,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     mcp_app = create_mcp_app(mcp, settings)
 
     app = FastAPI(
-        lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        # FastAPI would trace every HTTP request, health checks included, and
+        # could add exporters of its own that skip the attribute allowlist.
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "auto_configure": False,
+        },
     )
     app.state.settings = settings
+    app.state.tracer_provider = tracer_provider
     app.state.engine = engine
     app.state.mcp = mcp
     app.state.runtime = runtime

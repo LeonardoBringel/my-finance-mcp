@@ -328,6 +328,46 @@ def test_shutdown_closes_the_session_manager_before_disposing(monkeypatch):
     assert events == ["session manager closed", "engine disposed"]
 
 
+class SpyTracerProvider:
+    def __init__(self, events, fail: bool = False) -> None:
+        self._events = events
+        self._fail = fail
+
+    def shutdown(self) -> None:
+        self._events.append("tracer provider closed")
+        if self._fail:
+            raise RuntimeError("tracer provider shutdown failed")
+
+
+def test_shutdown_exports_pending_spans_between_the_other_steps(monkeypatch):
+    app = create_app(_settings())
+    events = []
+    _spy_shutdown(monkeypatch, app, events)
+    app.state.tracer_provider = SpyTracerProvider(events)
+
+    with TestClient(app):
+        assert events == []
+
+    assert events == [
+        "session manager closed",
+        "tracer provider closed",
+        "engine disposed",
+    ]
+
+
+def test_engine_is_disposed_when_the_tracer_provider_fails(monkeypatch):
+    app = create_app(_settings())
+    events = []
+    _spy_shutdown(monkeypatch, app, events)
+    app.state.tracer_provider = SpyTracerProvider(events, fail=True)
+
+    with pytest.raises(RuntimeError, match="tracer provider shutdown failed"):
+        with TestClient(app):
+            pass
+
+    assert events[-1] == "engine disposed"
+
+
 def test_engine_is_disposed_when_the_session_manager_fails(monkeypatch):
     app = create_app(_settings())
     events = []

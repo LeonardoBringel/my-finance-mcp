@@ -7,6 +7,7 @@ import threading
 import pytest
 import requests
 from mcp.shared import _otel as mcp_otel
+from opentelemetry import trace
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
@@ -46,7 +47,8 @@ class FakeCollector:
     """Answers the requests of the span exporter without opening a socket.
 
     ``status`` and ``error`` choose the answer, and clearing ``released``
-    holds every request until it is set again.
+    holds every request until it is set again. ``received`` is set by the
+    first request.
     """
 
     def __init__(self) -> None:
@@ -54,12 +56,14 @@ class FakeCollector:
         self.timeouts: list[float] = []
         self.status = 200
         self.error: Exception | None = None
+        self.received = threading.Event()
         self.released = threading.Event()
         self.released.set()
 
     def send(self, adapter, request, **kwargs) -> requests.Response:
         self.requests.append(request)
         self.timeouts.append(kwargs["timeout"])
+        self.received.set()
         assert self.released.wait(10), "the test never released the collector"
         if self.error is not None:
             raise self.error
@@ -97,6 +101,20 @@ def record_spans_with(monkeypatch, provider: TracerProvider) -> None:
     monkeypatch.setattr(
         mcp_otel, "_tracer", provider.get_tracer("mcp-python-sdk")
     )
+
+
+@pytest.fixture
+def installed_providers(monkeypatch) -> list[TracerProvider]:
+    """Providers the app asked to make global, active only in this test."""
+    providers = []
+
+    def install(provider: TracerProvider) -> None:
+        providers.append(provider)
+        record_spans_with(monkeypatch, provider)
+        monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
+
+    monkeypatch.setattr(trace, "set_tracer_provider", install)
+    return providers
 
 
 @pytest.fixture
