@@ -59,6 +59,8 @@ INVALID_URLS = [
     "https:///mcp",
     "https://",
     "http://",
+    "https://finance-mcp:abc/mcp",
+    "https://finance mcp/mcp",
 ]
 
 URL_MESSAGE = "deve ser uma URL http ou https absoluta"
@@ -276,7 +278,15 @@ def test_tracing_with_endpoint_is_accepted(valid_env, monkeypatch):
     assert settings.OTEL_EXPORTER_OTLP_ENDPOINT == "http://otel:4317"
 
 
-INVALID_ENDPOINTS = ["ZZSECRET:4318", "ftp://ZZSECRET", "http://"]
+INVALID_ENDPOINTS = [
+    "ZZSECRET:4318",
+    "ftp://ZZSECRET",
+    "http://",
+    "http://otel:ZZSECRET",
+    "http://otel:65536",
+    "http://otel:0",
+    "http://otel ZZSECRET",
+]
 # The last four would only fail when the header is sent, and the HTTP client
 # quotes the offending text in its error.
 INVALID_HEADERS = [

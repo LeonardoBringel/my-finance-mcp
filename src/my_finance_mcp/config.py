@@ -51,7 +51,14 @@ HEADER_VALUE = re.compile(r"[\t\x20-\x7e\xa0-\xff]*")
 def _split_url(value: str):
     try:
         parts = urlsplit(value)
-        if parts.scheme in URL_SCHEMES and parts.hostname:
+        # urlsplit keeps a space in the host and only checks the port, with a
+        # ValueError that quotes it, when the port is read.
+        if (
+            parts.scheme in URL_SCHEMES
+            and parts.hostname
+            and " " not in parts.netloc
+            and parts.port != 0
+        ):
             return parts
     except ValueError:
         pass
