@@ -8,9 +8,9 @@ from functools import partial
 
 import jwt
 import pytest
-from fastapi.testclient import TestClient
 from mcp.shared.exceptions import MCPDeprecationWarning
 from pydantic import BaseModel
+from starlette.testclient import TestClient
 
 from my_finance_mcp import main
 from my_finance_mcp.auth.identity import AuthenticatedUser, current_user
@@ -125,6 +125,20 @@ def test_mcp_without_a_usable_token_is_unauthorized(versions, headers):
 
     _assert_unauthorized(response)
     assert calls == []
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_other_methods_of_mcp_without_a_token_are_unauthorized(
+    versions, method
+):
+    client, _ = _client()
+
+    with client:
+        response = client.request(
+            method, "/mcp", headers={**MCP_HEADERS, "Host": ALLOWED_HOST}
+        )
+
+    _assert_unauthorized(response)
 
 
 def test_mcp_with_a_token_for_another_audience_is_unauthorized(versions):
@@ -292,6 +306,29 @@ def test_ready_needs_no_token(versions, monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == {"status": "ready", "schema_revisions": ["0009"]}
+
+
+@pytest.mark.parametrize("path", ["/health", "/ready"])
+@pytest.mark.parametrize("valid", [True, False])
+def test_health_routes_ignore_the_token_they_receive(
+    monkeypatch, log_lines, path, valid
+):
+    lookups = []
+    monkeypatch.setattr(main, "read_schema_revisions", lambda engine: ["0009"])
+    monkeypatch.setattr(
+        main, "get_token_version", lambda *args: lookups.append(args)
+    )
+    token = _token() if valid else "not-a-jwt"
+    client, _ = _client()
+
+    with client:
+        response = client.get(
+            path, headers={"Authorization": f"Bearer {token}"}
+        )
+
+    assert response.status_code == 200
+    assert lookups == []
+    assert not any("token rejected" in line["message"] for line in log_lines())
 
 
 def test_ready_failure_needs_no_token(versions, monkeypatch):

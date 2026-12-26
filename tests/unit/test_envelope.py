@@ -6,11 +6,11 @@ from typing import get_args
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from my_finance_mcp.domain.warning_codes import WarningCode
 from my_finance_mcp.server.schemas.envelope import (
     Meta,
     Period,
     ToolResult,
-    WarningCode,
     ordered_warnings,
 )
 

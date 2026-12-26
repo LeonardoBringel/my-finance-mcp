@@ -6,8 +6,9 @@ from contextlib import asynccontextmanager
 from functools import partial
 
 from cryptography.fernet import Fernet
-from fastapi import FastAPI
 from opentelemetry import trace
+from starlette.applications import Starlette
+from starlette.routing import Route
 
 from my_finance_mcp.api.errors import register_error_handlers
 from my_finance_mcp.api.middleware import RequestContextMiddleware
@@ -30,7 +31,6 @@ from my_finance_mcp.domain.clock import SystemClock
 from my_finance_mcp.observability.logs import configure_logging
 from my_finance_mcp.observability.tracing import build_tracer_provider
 from my_finance_mcp.server.app import build_mcp_server, create_mcp_app
-from my_finance_mcp.server.mount import McpMount
 from my_finance_mcp.server.rate_limit import SlidingWindowLimiter
 from my_finance_mcp.server.runtime import (
     ToolRuntime,
@@ -41,8 +41,8 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # The SDK app's own lifespan does not run when mounted, so its session
+async def lifespan(app: Starlette) -> AsyncIterator[None]:
+    # The SDK app's own lifespan does not run behind a route, so its session
     # manager is started here and stopped before the engine is disposed.
     try:
         try:
@@ -63,7 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         raise
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None) -> Starlette:
     # Once before loading settings, so configuration errors are JSON too, and
     # again when the configured level is known.
     configure_logging("INFO")
@@ -106,19 +106,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Must run before anything reads mcp.session_manager.
     mcp_app = create_mcp_app(mcp, settings)
 
-    app = FastAPI(
+    # The health routes stay out of the SDK app because its authentication
+    # wraps every route: a health check that carries a token would read the
+    # database. Only the paths the SDK app declares are handed to it, in any
+    # method, so every other path gets the 404 envelope of this app.
+    app = Starlette(
+        routes=[
+            *health.routes,
+            *(Route(route.path, mcp_app) for route in mcp_app.routes),
+        ],
         lifespan=lifespan,
-        docs_url=None,
-        redoc_url=None,
-        openapi_url=None,
-        # FastAPI would trace every HTTP request, health checks included, and
-        # could add exporters of its own that skip the attribute allowlist.
-        telemetry={
-            "tracing": False,
-            "metrics": False,
-            "logs": False,
-            "auto_configure": False,
-        },
     )
     app.state.settings = settings
     app.state.tracer_provider = tracer_provider
@@ -128,8 +125,4 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.revision_reader = revision_reader
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)
-    app.include_router(health.router)
-    # After the health routes: the router takes the first full match, and the
-    # mount declines every path the SDK app does not declare.
-    app.router.routes.append(McpMount(mcp_app))
     return app

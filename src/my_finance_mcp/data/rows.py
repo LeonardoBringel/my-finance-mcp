@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 from my_finance_mcp.domain.category_types import Flow
-from my_finance_mcp.server.schemas.envelope import WarningCode
+from my_finance_mcp.domain.warning_codes import WarningCode
 
 
 @dataclass(frozen=True)

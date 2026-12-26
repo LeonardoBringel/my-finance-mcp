@@ -1,7 +1,7 @@
 """Log line naming the MCP client that connects, over create_app."""
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from my_finance_mcp import main
 from my_finance_mcp.config import Settings

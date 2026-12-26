@@ -1,7 +1,7 @@
 """The only data door a tool handler sees, bound to one user and one call."""
 
 from datetime import date
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from cryptography.fernet import Fernet
 from sqlalchemy import Engine
@@ -13,9 +13,9 @@ from my_finance_mcp.data.repositories import (
 from my_finance_mcp.data.rows import CategoryCounts, CategoryRow, LoadedRows
 from my_finance_mcp.domain.periods import years_touched
 
-if TYPE_CHECKING:
-    # Annotation only: the runtime module imports this one.
-    from my_finance_mcp.server.runtime import CallCache
+
+class CallCache(dict):
+    """Per-call cache; a dict subclass so it accepts weak references."""
 
 
 class UserData(Protocol):
@@ -36,7 +36,7 @@ class DbUserData:
     """Reads one user's data; decrypted rows live only in the call cache."""
 
     def __init__(
-        self, engine: Engine, fernet: Fernet, user_id: int, cache: "CallCache"
+        self, engine: Engine, fernet: Fernet, user_id: int, cache: CallCache
     ) -> None:
         self._engine = engine
         self._fernet = fernet

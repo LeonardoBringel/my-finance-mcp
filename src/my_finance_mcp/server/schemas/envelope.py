@@ -6,16 +6,9 @@ from typing import Generic, Literal, TypeVar, get_args
 
 from pydantic import BaseModel
 
-D = TypeVar("D")
+from my_finance_mcp.domain.warning_codes import WarningCode
 
-WarningCode = Literal[
-    "NO_DATA",
-    "PARTIAL_PERIOD",
-    "INCLUDES_FUTURE",
-    "SKIPPED_INVALID_ROWS",
-    "INSUFFICIENT_HISTORY",
-    "OVERLAPPING_PERIODS",
-]
+D = TypeVar("D")
 
 _WARNING_ORDER = get_args(WarningCode)
 

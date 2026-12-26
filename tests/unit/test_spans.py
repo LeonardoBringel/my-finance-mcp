@@ -3,9 +3,9 @@
 import threading
 
 import pytest
-from fastapi.testclient import TestClient
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
+from starlette.testclient import TestClient
 
 from my_finance_mcp import main
 from my_finance_mcp.auth.identity import AuthenticatedUser

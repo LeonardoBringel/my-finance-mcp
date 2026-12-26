@@ -4,7 +4,7 @@ from calendar import monthrange
 from datetime import date
 
 from my_finance_mcp.domain.errors import ToolInputError
-from my_finance_mcp.server.schemas.envelope import WarningCode
+from my_finance_mcp.domain.warning_codes import WarningCode
 
 MAX_PERIOD_MONTHS = 36
 
